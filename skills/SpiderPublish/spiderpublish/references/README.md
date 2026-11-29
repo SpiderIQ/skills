@@ -38,6 +38,7 @@ domain file re-explains deploy, the block schema, the booking model, or the tool
 | [`marketplace.md`](marketplace.md) | Browsing + inserting a marketplace section, browsing CRO components, authoring a site template or background video, picking a background video, or writing the `agent_meta` that makes an asset agent-discoverable. |
 | [`integrations.md`](integrations.md) | Syncing Airtable → directory, wiring a cal.com booking flow, a Cloudflare custom domain, mirroring a form to HubSpot, a Stripe pricing table, filling a form from an IDAP record, cloning a public URL / Tailwind page into a template, or bulk-importing directory listings. |
 | [`audit.md`](audit.md) | Auditing a tenant's site before a deploy, doing an audit-driven edit pass, running the deploy-readiness probe, link-auditing for 404s, or visual-checking a published page. |
+| [`members.md`](members.md) | Managing a site's members from an agent — the `members:*` token scopes, link_id vs user_id, approve/invite/type/groups, ban · delete login · erase behind preview-then-confirm, the per-site profile fields (visibility / editable_by / required, the members-see-each-other switch), the "My profile" page, and the device + country sign-in summary. |
 
 ## API surface — the correct bases
 
