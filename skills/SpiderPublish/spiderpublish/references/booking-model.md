@@ -7,13 +7,14 @@
 > **Not sure which universe you are in?** SKILL.md → *Step 0*.
 
 
-The `booking_flows` data model — `kind` discriminator, `flow` JSONB shape, cal.com integration, calendar-OAuth-by-invite, the `kind='form'` vs `kind='booking'` URL collision, and the W13 incident that codified Rule 62. Cited by every `booking/` recipe.
+The `booking_flows` data model — `kind` discriminator, `flow` JSONB shape, the booking engine, the `kind='form'` vs `kind='booking'` URL collision, and the W13 incident that codified Rule 62. Cited by every `booking/` recipe.
 
 ## TL;DR
 
 - **One table, four discriminators.** `booking_flows.kind ∈ { 'form' | 'booking' | 'funnel' | 'commerce' }`. `funnel` is alpha (Funnels P2/P3); `commerce` is reserved (future).
 - **Same URL surface for all kinds.** `https://<tenant>/f/<flow_id>` regardless of kind. Legacy `/book/<id>` 301-redirects for `kind='booking'` only and silent-fails for `kind='form'` (the W13 incident root cause).
-- **cal.com only fronts `kind='booking'`** for staff calendars + slot resolution. `kind='form'` ignores `length_minutes`, `team_id`, `title` even though `form_publish` accepts them (back-compat with the shared endpoint).
+- **The booking engine serves `kind='booking'`.** SpiderPublish computes the free times itself, per website, from its opening hours, services, tables and lanes, and takes a real booking. **Cal.com is optional and not needed.** Publish with `flow_id` alone; leave `title`, `length_minutes` and `team_id` out of both `form_publish` and `booking_flow_publish`. Never pass a made-up `team_id` such as 0.
+- **No opening hours = no free times.** Set them first, per website (below).
 - **Visual-check assertion:** `dom.shadow_hosts.includes("spideriq-form")`. NEVER `body_text_preview` (cross-origin iframe = opaque to parent DOM). Rule 62.
 
 ## The `booking_flows` row
@@ -87,47 +88,63 @@ Forms and bookings share infrastructure (auth, sessions, submission persistence,
 
 `form_preview_url` is pure string composition — it doesn't call `domain_list` to find your tenant's verified domain. It returns `${apiUrl}/f/<flow_id>` where `apiUrl` is the workspace's configured `api_url` (default `https://spideriq.ai`). For a shareable URL on the tenant's verified domain (e.g. `demo.spideriq.ai/f/<id>`), call `content_list_domains`, pick the primary, and compose the URL yourself — OR deploy the tenant's site so the `spideriq.ai/f/<id>` URL is the canonical one. (S4-B5 fix 2026-05-20.)
 
-## cal.com integration — `kind='booking'` only
+## The booking engine — `kind='booking'`
 
-For `kind='booking'` flows, SpiderPublish uses cal.com as the slot-resolver — cal.com owns the calendar grid, availability, conflict-detection, and ICS invites; SpiderPublish owns the conversational flow surrounding it (welcome screens, qualifying questions, post-booking thank-you).
+### What a website needs before anyone can book
 
-### Flow
+Everything is per **website (project)**: services, tables and lanes, hours, bookings. One website never sees another's. Name the website with `X-Project-Id` (CLI/MCP: the bound project); without it the workspace's default project is used.
+
+1. **Opening hours and timezone**: `PATCH /api/v1/dashboard/booking/settings`. Without hours nothing can be booked (`reason: no_business_hours`).
+
+```json
+{
+  "general": { "timezone": "Europe/Berlin" },
+  "availability": {
+    "business_hours": { "mon": [["09:00", "12:00"], ["13:00", "17:00"]], "sat": [["18:00", "02:00"]] },
+    "holidays": [ { "date": "2026-12-25", "name": "Christmas" }, { "date": "2026-12-31", "hours": [["09:00", "12:00"]] } ],
+    "slot_step_minutes": 30,
+    "default_buffer_minutes": 0,
+    "default_lead_time_minutes": 60,
+    "default_max_advance_days": 60
+  }
+}
+```
+
+A missing weekday is closed. A window that closes at or before it opens runs into the next day. A holiday without `hours` is closed all day.
+
+2. **Services**: `service_create` (`duration_minutes`, optional `buffer_before_minutes` / `buffer_after_minutes`). With `needs_resource_kind` (`table` · `lane` · `room` · `equipment`) each booking takes that resource; without it the business takes one booking of that service at a time. A website with one active service never asks; with several the visitor (or your call) must name one.
+3. **Tables, lanes, rooms** (only when a service needs them): `POST /api/v1/dashboard/booking/resources` `{kind, name, quantity, capacity}`. A table is picked by party size (`capacity` ≥ party); `quantity: 3` is three of them.
+4. **Publish**: `booking_flow_publish({flow_id})` → `confirm_token` → call again with it.
+
+### The visitor's path (all public, no token)
 
 ```
-1. tenant creates booking flow via booking_flow_create or clone-booking-template
-2. tenant invites staff via the calendar-OAuth-by-invite link (see invite-staff-calendar.md)
-3. staff connects their calendar (Google / Outlook / iCloud) — OAuth tokens stored encrypted
-4. tenant publishes the flow → booking_flow_publish provisions a cal.com event-type
-   on the tenant's cal.com team (length_minutes, title, team_id are all consumed here)
-5. visitor lands on /f/<flow_id>
-   → answers qualifying questions
-   → SpiderPublish queries cal.com /slots for the relevant staff calendars
-   → visitor picks a slot
-   → SpiderPublish POSTs /bookings to cal.com
-   → cal.com sends the ICS invite to all parties
-6. booking row written to booking_submissions; webhook fires to the tenant's CRM if configured
+GET  /api/v1/booking/{flow_id}/availability/days?month=2026-12[&service_id=][&party_size=]   → which days have a free time
+GET  /api/v1/booking/{flow_id}/availability/times?date=2026-12-02[&…]                          → that day's times (morning / afternoon / evening)
+POST /api/v1/booking/{flow_id}/hold-slot   {slot_start, slot_end, service_id?, party_size?, release_hold_id?}   → 10 minutes
+POST /api/v1/booking/{flow_id}/submit      {hold_id, slot_start, slot_end, contact, consent, extra}             → the booking + manage_url
 ```
 
-### `length_minutes`, `team_id`, `title` on `form_publish`
+`booking_availability_days` / `booking_availability_times` (MCP) and `spideriq booking availability days|times` (CLI) read the first two. Dates are the website's calendar; labels are written in the visitor's timezone (`X-Customer-Timezone`). An empty list is a full or closed day; `reason` says when nothing can EVER be free (`no_business_hours` · `nothing_to_book` · `party_too_large`).
 
-`form_publish` and `booking_flow_publish` share the same backend endpoint. The endpoint *accepts* `length_minutes`, `team_id`, `title` for both kinds — but for `kind='form'`, the cal.com provisioning step is skipped entirely. The fields are ignored.
+`submit` needs two headers: `X-Customer-Timezone` and `Idempotency-Key`. **The key must be a fresh random UUID per booking** (`crypto.randomUUID()`), reused only to retry that same submit; never an email, a counter or a date, because a key someone can guess replays your answer to them. A retry with the same key, hold and email returns the same booking and its `manage_url`; with the key alone it has no link.
 
-This means:
+The database refuses two bookings (or holds) of the same thing at overlapping times, so a lost race answers 409 `SLOT_TAKEN`: pick another time. One hold is one booking; a retried submit returns the same one, also when both arrive at the same moment. 409 `SLOT_EXPIRED` means the hold ran out.
 
-- For a form: pass `length_minutes: 1` and `team_id: 0` and any `title` — they're noise but the endpoint accepts them. (Or use `auto_create: true` on `form_create_from_template`, which calls `form_create` then `form_publish` with sensible defaults.)
-- For a booking: pass real values. `length_minutes` is the event duration shown to visitors; `team_id` MUST match a real cal.com team your tenant owns; `title` is what appears in the visitor's calendar invite.
+On a tenant site the widget calls `/api/v1/booking/*` on the site's own host (the renderer relays it). `GET …/slots` still answers for old pages; do not build on it.
 
-## Calendar-OAuth-by-invite (the staff onboarding pattern)
+### Changing a booking
 
-The tenant doesn't ask each staff member to log into the dashboard and click "Connect calendar." Instead:
+- **Visitor**: the confirmation email and the success screen carry `/book/manage/<token>`: move it to a free time, or cancel. A link dies 24 h after the booking's start; `POST /manage/{token}/reschedule` answers with the `manage_url` of the new time, so switch to it.
+- **Business**: `booking_reschedule` / `booking_cancel` with `booking_id` (any free time, inside the hours or not), `booking_complete`, `booking_no_show`. CLI `spideriq booking bookings reschedule|cancel|complete|no-show`. A move or cancel emails the visitor unless `notify: false`.
 
-1. Tenant creates a booking flow + identifies which staff members should receive bookings.
-2. Tenant generates per-staff invite links (`POST /booking/flows/{flow_id}/invite-staff`).
-3. SpiderPublish emails each staff member: "Click here to connect your calendar to <flow name>."
-4. Staff clicks → goes to a hosted SpiderPublish page → OAuths into Google / Outlook / iCloud → done.
-5. Their calendar is now in the slot-resolver pool for that booking flow.
+### Test bookings
 
-Why the indirection: staff often aren't dashboard users (they're a delivery contractor, an estate agent, a salon stylist). Calendar-OAuth-by-invite skips the dashboard onboarding and gets them productive in one click. See [`forms-booking.md#invite-staff-calendar`](forms-booking.md#invite-staff-calendar) for the recipe.
+A flow published by the site builder and not linked to a calendar is in test mode: the same path, marked `test: true`, no email, no contact. While the website has no hours, a test flow is open 09:00 to 17:00 every day **in the website's timezone, UTC when it has none** (the old test grid was in the visitor's): a visitor in California then sees 01:00 to 09:00. Set the website's timezone.
+
+### Not there yet
+
+Staff calendars (Google / Outlook), approving a request, and charging at booking. Do not promise them, and do not send visitors to Cal.com.
 
 ## Visual-check — the Rule 62 assertion
 
@@ -226,8 +243,7 @@ IDAP-anchored: url · country · region · postal_code · address · datetime ·
 - [`forms-booking.md#build-form`](forms-booking.md#build-form) — gold-standard form-design recipe (theme presets, tokens, per-question media)
 - [`forms-booking.md#build-lead-gen-form`](forms-booking.md#build-lead-gen-form) — end-to-end 6-call lead-gen pipeline
 - [`forms-booking.md#clone-form-template`](forms-booking.md#clone-form-template) — one-shot template clone
-- [`forms-booking.md#clone-booking-template`](forms-booking.md#clone-booking-template) — booking equivalent (cal.com-backed)
-- [`forms-booking.md#invite-staff-calendar`](forms-booking.md#invite-staff-calendar) — calendar-OAuth-by-invite
+- [`forms-booking.md#clone-booking-template`](forms-booking.md#clone-booking-template) — booking equivalent
 - [`forms-booking.md#embed-form`](forms-booking.md#embed-form) — inline / popup / standalone embed
 - [`deploy-protocol.md`](deploy-protocol.md) — `form_publish` and `form_delete` gate flavour
 - [`tool-surface.md`](tool-surface.md) — `form_*` tool family map

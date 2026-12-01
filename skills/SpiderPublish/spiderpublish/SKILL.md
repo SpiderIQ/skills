@@ -312,6 +312,8 @@ The user names ONE noun. That noun tells you which reference AND which package:
 | **funnel, multi-step flow** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/funnels.md` |
 | **press, newsroom, media kit** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/press-newsroom.md` · `references/press-page-design.md` |
 | **site members, sign-in, ban, erase, member profile, "My profile"** | HTTP · CLI `spideriq members` · MCP: **kitchen sink only** | `references/members.md` |
+| **comments, likes, reports, comment bans, who may comment** | HTTP · CLI `spideriq community` · MCP: **kitchen sink only** | `references/community.md` |
+| **course, online course, lessons, quiz, enroll learners** | HTTP · CLI `spideriq content courses` · MCP: **kitchen sink only** | `references/courses.md` |
 | agent, chatbot, AI assistant | `agent_flow` in default+ | `references/agent-embed.md` |
 | domain, DNS, go live | any universe | `references/content.md` |
 | **workspace, client, agency, multi-tenant, "wrong site"** | config, not tools | `references/multi-workspace-setup.md` |
@@ -474,6 +476,8 @@ is pending* invents a blocker. See the hard gate above.
 | The changelog page renders in the wrong order (v2.10.0 below v2.2.0) | fix the DATES, or `listChangelog(sort="version")` / the `sort_semver` filter — NEVER Liquid's built-in `sort` | `references/changelog.md` |
 | Run a newsroom — publish a press release, with press contacts, a boilerplate and a downloadable media kit | `createPressContact`→`createPressBoilerplate`→`createPressKit`→`createPressRelease`→`publishPressRelease` (or `schedulePressRelease` / `embargoPressRelease`) | `references/press-newsroom.md` |
 | Manage a site's members — approve, invite, ban (preview → confirm), erase, set which profile fields members see and edit | `members_list`→`members_approve` · `members_ban`(dry_run)→`members_ban`(confirm_token) · `members_profile_schema_set` | `references/members.md` |
+| Moderate a site's comments — work the report queue, hide / pin / delete (preview → confirm), stop a member commenting until a date | `community_reports_list`→`community_report_resolve` · `community_ban_commenting`(dry_run)→(confirm_token) | `references/community.md` |
+| Build an online course — modules, lessons, a quiz, publish the course page, enroll a CRM person (lessons are not gated yet) | `course_create`→`course_module_create`→`course_lesson_create`(status=published)→`course_quiz_create`→`course_publish` · `course_enrollment_grant` | `references/courses.md` |
 | **Design the newsroom PAGE** — compose the press components, pick 1 of 6 `newsroom*` starters (the release list self-binds to `press`) | `listSiteTemplates`→`applySiteTemplate`(`newsroom-minimal`\|`-startup-dark`\|`-startup-light`\|`-corporate`\|`-agency`) · or `createPage`→`insertSection`(`sys-press-releases`·`sys-press-kit`·`sys-press-marquee`) — a `featured`/`grid` release index needs `createPage(blocks=[{layout:…}])`, NOT `insertSection` | `references/press-page-design.md` |
 | Define a custom content type + fill it (case studies, team, FAQs, products) | `createCollection`→`bulkCreateCollectionRecords`→`updateCollectionRecord`(publish)→`updateCollection`(is_public) | `references/collections.md` |
 | Edit header/footer nav | `getNavigation` · `updateNavigation` | `references/content.md` |
@@ -504,7 +508,7 @@ is pending* invents a blocker. See the hard gate above.
 | Audit links / readiness / visual-check before shipping | `deployReadiness` · audit recipes | `references/audit.md` |
 | Block types, Liquid filters/tags, the css-field rule | — | `references/block-types.md` |
 | Two-phase deploy + five-lock defense in depth | `deployPreview`/`deployProduction` | `references/deploy-protocol.md` |
-| Forms/booking data model (`flow.json`, cal.com, OAuth-by-invite) | — | `references/booking-model.md` |
+| Forms/booking data model (`flow.json`, the booking engine) | — | `references/booking-model.md` |
 | CLI vs MCP map + discovery endpoints | — | `references/tool-surface.md` |
 
 ## Post field names (read before any post write)
@@ -599,7 +603,7 @@ report. See `learnings/2026-06-11-post-field-names-silently-dropped/`.
   event edges), clone-a-starter first, and the naming trap that sends agents to the
   `sys-form-multistep-funnel` component instead. **Read before building a funnel.**
 - `references/forms-booking.md` — forms + booking flows (build, embed, logic,
-  test, share, cal.com calendar invite).
+  test, share).
 - `references/agent-embed.md` — embed a live OPVS AI agent as a `kind='agent'`
   flow (standalone/inline/concierge/headless), the secret-free binding, the
   3-tier customization, and the surface-vs-conversation honesty split.
@@ -613,7 +617,7 @@ report. See `learnings/2026-06-11-post-field-names-silently-dropped/`.
 - `references/media.md` — upload/host media, import-from-url, media budget.
 - `references/marketplace.md` — browse + insert sections / bg-videos, author
   marketplace assets.
-- `references/integrations.md` — Airtable / Stripe / HubSpot / cal.com /
+- `references/integrations.md` — Airtable / Stripe / HubSpot /
   Cloudflare, clone-a-URL, directory import.
 - `references/audit.md` — link audit, deploy readiness, visual-check a page.
 - `references/block-types.md` · `references/booking-model.md` ·

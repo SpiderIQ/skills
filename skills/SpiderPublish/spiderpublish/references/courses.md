@@ -1,0 +1,74 @@
+# Build an online course — modules, lessons, quizzes, enrollments
+
+> **REQUIRES — read before you plan.**
+> **On MCP?** ✅ The 32 `course_*` tools are in `@spideriq/mcp` (kitchen sink) **ONLY** — not in the atomic `@spideriq/mcp-publish` slice. HTTP fallback: `/api/v1/dashboard/content/courses/*` with the Bearer PAT. CLI: `spideriq content courses …`.
+> **Lessons are gated.** `/courses/{course}/{lesson}` opens only for a signed-in site member who is **enrolled** (you enroll them) and has the lesson **unlocked**; a preview lesson is open to anyone. Not enrolled → the course page. Locked → the outline and why. Self sign-up and checkout come later. Two things are NOT behind the gate: the **video file** itself (a plain media URL) and quiz **questions** read by form id (answers never are). Say so if asked.
+> **Content is live on PUBLISH** (~60s edge cache). A site needs ONE deploy after the renderer update before its `/courses` pages exist.
+
+A course is the fifth content type next to pages, posts, docs and press. It is
+built from four things, top to bottom:
+
+| Thing | What it is |
+|---|---|
+| **Course** | Slug (`/courses/{slug}`), title, subtitle, description, cover, price (`free`, or `paid` with `price_amount` in MINOR units + `currency`), `unlock_mode` (`sequential` or `open` — only the default rule for NEW lessons), `video_done_percent` (default 75), SEO fields. Statuses: `draft` → `scheduled` → `published` → `archived`. |
+| **Module** | A titled section of the course, in order. |
+| **Lesson** | A titled step inside a module, in order. `kind=standard` has its own body (markdown is fine) + optional video; `kind=page` shows an existing page (needs `page_id`) with the quizzes under it — **attaching a page locks it**: its own address stops answering, and menus, sitemap, llms.txt, `.md` and funnel steps drop it, until no lesson uses it. `is_preview` marks a free sample. Its own unlock rule: `unlock_after`, `unlock_at`, `unlock_after_days`. **Lessons start as DRAFT — only PUBLISHED lessons appear in the public outline.** |
+| **Quiz** | An existing **form** (a `kind=form` flow — build it with the form tools first) attached to a lesson, with a `pass_mark` (default 70) and `required_to_unlock`. Mark answers on the form's choice fields: `correct: ["b"]` and `points: 2` (`select`, `picture_choice`, `checkbox` with options). |
+| **Enrollment** | A CRM person (contact) on a course: `active`, `completed` or `revoked`, with a percent complete. Every change is written on the person's CRM timeline. |
+
+---
+
+## Build a course end-to-end (MCP)
+
+```
+course_create            { title: "Intro to widgets", subtitle: "Ship your first widget", price_mode: "free" }
+course_module_create     { course_id, title: "Basics" }
+course_module_create     { course_id, title: "Going further" }
+course_lesson_create     { course_id, module_id: <Basics>, title: "What is a widget", body: { markdown: "…" }, status: "published", is_preview: true, duration_seconds: 300 }
+course_lesson_create     { course_id, module_id: <Basics>, title: "Your first widget", body: { markdown: "…" }, status: "published" }
+course_lesson_create     { course_id, module_id: <Going further>, title: "Widgets at scale", status: "published" }
+course_quiz_create       { course_id, lesson_id: <Your first widget>, form_flow_id: <a kind=form flow>, required_to_unlock: true }
+course_publish           { course_id }   // 409 login_page_required → publish a page with the Log in block first
+```
+
+Then read it the way a visitor's site does: `GET /api/v1/content/courses/{slug}` (or
+`?format=md`) returns the course with its **outline** — module titles, lesson titles, durations,
+preview flags. It never returns a lesson body or video.
+
+## Rules that bite
+
+- **DELETE archives.** `course_archive` and `course_lesson_archive` take the thing off every public surface and keep every learner's history. A module can be deleted only when empty; a quiz only before anyone attempted it (409 otherwise).
+- **Reorder sends the WHOLE list.** `course_module_reorder` / `course_lesson_reorder` take every id exactly once with its new position. A partial list is refused and nothing moves.
+- **Granting is idempotent.** `course_enrollment_grant` twice keeps ONE enrollment; granting a revoked learner re-activates them. The contact must be a CRM person of this workspace.
+- **`member_group` is written once** at create (default `course-<slug>`). Renaming the course never changes it.
+- **Quizzes are scored on the server** from `correct` / `points` only; a learner sees their score, never the key. All of a question's points or none. A form with no key passes on a complete submission (0 of 0). Never score with form **logic rules**: they are sent to the browser, so they expose the answer.
+- **The members wall** (`PUT /dashboard/members/wall {enabled}`, brand admin) switches the site's page gates. Lessons stay locked either way.
+- **The five unlock rules**:
+  1. A lesson opens when its **order** rule AND every **time** rule hold.
+  2. Order (`unlock_after`): `none` = open at once · `previous_done` = after the previous lesson in course order is complete · `previous_quiz_passed` = after it is complete AND its required quizzes are passed (same as `previous_done` when it has none).
+  3. Time: `unlock_at` = not before that moment · `unlock_after_days` = not before enrolment + N days (0-3650).
+  4. A preview lesson is always open; the first lesson in course order passes the order rule.
+  5. A lesson is **complete** on ANY of: Mark complete (only offered when it has no required quiz), the video reaching the course's `video_done_percent`, or every required quiz passed.
+- **`unlock_mode` is only a default.** A new lesson gets `previous_done` (sequential) or `none` (open). Changing the mode later does not touch existing lessons — `course_apply_unlock` rewrites all of them in one call.
+- **The video percent comes from the learner's browser**, so it is not proof for compliance training.
+- **Search and AI crawlers** see `/courses` and `/courses/{slug}` (sitemap, llms.txt, llms-full.txt) — never a lesson, and a page used as a lesson is left out of them too. `robots: "noindex,follow"` on a course keeps its page out as well.
+- **`courses` is a reserved route base** — a custom collection cannot use it.
+- **Paid courses** need `price_amount` (minor units: 4900 = 49.00) and `currency`. Taking payment is not wired yet; set the price now, sell later.
+
+## CLI
+
+```
+spideriq content courses create --title "Intro to widgets" --free
+spideriq content courses modules create <course_id> --title "Basics"
+spideriq content courses lessons create <course_id> <module_id> --title "What is a widget" --markdown "…" --status published
+spideriq content courses quizzes create <course_id> <lesson_id> --form <flow_id> --required
+spideriq content courses apply-unlock <course_id> --unlock-after previous_done --unlock-after-days 0
+spideriq content courses publish <course_id>
+spideriq content courses enrollments grant <course_id> <contact_id>
+```
+
+## Showing a course on the site
+
+The `courses` data source lists published courses for a `kind='dynamic'` component (fields:
+`slug`, `title`, `subtitle`, `cover_image_url`, `cover_image_alt`, `price_mode`, `price_amount`,
+`currency`, `published_at`, `lesson_count`, `duration_seconds`; filters `price_mode`, `slug`).

@@ -1,8 +1,8 @@
-# Forms & booking — conversational forms, lead-gen, embed, cal.com bookings
+# Forms & booking — conversational forms, lead-gen, embed, bookings
 
 > **REQUIRES — read before you plan.**
 > **Using THIS skill?** ✅ You can do all of it. `listFlows` `getFlow` `createFlow` `updateFlow` `publishFlow` `unpublishFlow` `deleteFlow` `listFlowTemplates` `cloneFlowTemplate` `listBookingServices` `createBookingService` `listBookings` — these call the HTTP API directly, so no MCP tool ceiling applies.
-> **On MCP instead?** ⚠️ The 28 `form_*` and 15 `booking_*`/`service_*` tools are `@spideriq/mcp` (kitchen sink) **ONLY** — absent from `@spideriq/mcp-publish` in every configuration. If your Step-0 probe found no `form_create`: say so, then either ask the user to point their MCP config at `@spideriq/mcp`, or drive the HTTP routes below with the Bearer PAT. **Do not simulate a form with a page block and call it done.**
+> **On MCP instead?** ⚠️ The 28 `form_*` and 20 `booking_*`/`service_*` tools are `@spideriq/mcp` (kitchen sink) **ONLY** — absent from `@spideriq/mcp-publish` in every configuration. If your Step-0 probe found no `form_create`: say so, then either ask the user to point their MCP config at `@spideriq/mcp`, or drive the HTTP routes below with the Bearer PAT. **Do not simulate a form with a page block and call it done.**
 > **Gate shape:** `publishFlow` puts `dry_run` / `confirm_token` in the **BODY**, not the query string — unlike the content tools.
 > **Live on PUBLISH — no deploy needed.** Content is fetched from STORE at request time; allow ~60s for the edge cache (`s-maxage=60`). **Do not run a deploy to make content appear, and do not tell the user a deploy is pending.** Deploy is only for templates / theme / the config overlay.
 > **Not sure which universe you are in?** SKILL.md → *Step 0*.
@@ -17,7 +17,7 @@
 
 Forms and bookings are one `booking_flows` table with a `kind` discriminator; both serve from
 `https://<tenant>/f/<flow_id>`. The data model, the `kind='form'` vs `kind='booking'` URL
-semantics, the cal.com slot-resolver, calendar-OAuth-by-invite, and the Rule 62 visual-check
+semantics, the booking engine (free times, holds, changes), and the Rule 62 visual-check
 assertion all live in [`booking-model.md`](booking-model.md) — read it first. Authoring uses the
 `form_*` / `booking_flow_*` tools (and `/api/v1/dashboard/booking/...` over HTTP); public submit
 is `/api/v1/booking/{flow_id}/submit`.
@@ -480,25 +480,14 @@ form_validate({ flow: <full flow blob from form_get> })
 #### 5. Publish (2-phase confirm)
 
 ```
-form_publish({
-  flow_id:         "<flow_id>",
-  title:           "Free trial signup",
-  length_minutes:  1,
-  team_id:         0
-})
+form_publish({ flow_id: "<flow_id>" })
 // → { dry_run: true, confirm_token: "cft_xxx", expires_at: "<+7d>" }
 
-form_publish({
-  flow_id:         "<flow_id>",
-  title:           "Free trial signup",
-  length_minutes:  1,
-  team_id:         0,
-  confirm_token:   "cft_xxx"
-})
+form_publish({ flow_id: "<flow_id>", confirm_token: "cft_xxx" })
 // → { status: "active", flow_id: "<flow_id>" }
 ```
 
-**Backend caveat (current state):** `title`, `length_minutes`, `team_id` are required because `form_publish` shares the underlying endpoint with cal.com bookings. For form-kind flows pass any non-empty `title`, `length_minutes=1`, `team_id=0` — they're ignored at render time. Resolved in P1.M1 (backend goes kind-aware).
+`title`, `length_minutes` and `team_id` are Cal.com fields: leave them out for a form.
 
 #### 6. Get the embed snippet
 
@@ -1310,7 +1299,7 @@ Clone a global form template into your tenant — one MCP call, one publish, you
 - You're spinning up a new tenant and want to seed it with 3-5 baseline forms (contact-form, nps-survey, etc.).
 - You want to start from a "good enough" template and then customize fields / theme / logic on top.
 
-For a fully custom form authored field-by-field → [`build-form.md`](forms-booking.md#build-form). For booking-kind templates (cal.com integration) → [`clone-booking-template.md`](forms-booking.md#clone-booking-template).
+For a fully custom form authored field-by-field → [`build-form.md`](forms-booking.md#build-form). For booking-kind templates → [`clone-booking-template.md`](forms-booking.md#clone-booking-template).
 
 ### Prerequisites
 
@@ -1419,7 +1408,7 @@ form_publish({ flow_id: "flow_...", confirm_token: "cft_..." })
 // → { status: "active", flow_id: "flow_..." }
 ```
 
-For `kind='form'` flows, `title`, `length_minutes`, `team_id` on `form_publish` are accepted but **ignored** at render time (cal.com provisioning skipped). Pass `length_minutes: 1, team_id: 0, title: "any string"` OR omit them — both work. See [`../reference/booking-model.md`](booking-model.md#calcom-integration--kindbooking-only).
+For `kind='form'` flows leave `title`, `length_minutes` and `team_id` out of `form_publish`.
 
 Once `status: active`, embed:
 
@@ -1509,199 +1498,61 @@ content_visual_check({
 
 ## Clone Booking Template
 
-Clone a global booking template into your tenant — cal.com-backed calendar slots, staff calendar resolution, ICS invites. Sibling to `clone-form-template.md` but for `kind='booking'`.
+Clone a global booking template (nail salon, restaurant, sales call) into your tenant and take real bookings on the tenant's own domain. Sibling to `clone-form-template.md` for `kind='booking'`. No Cal.com account is needed.
 
 ### When to use
 
-- A tenant runs a service business (clinic, salon, agency, consultant) that needs visitors to book time slots on a real calendar.
-- You want a multi-step intake-then-book flow: qualifying questions → calendar slot picker → confirmation.
-- You're matching a Calendly/SavvyCal-style flow but want it on your tenant's domain + your tenant's branding.
+- A business needs visitors to book a time: a chair, a table, a lane, a call.
+- You want questions → a calendar (month, then that day's times) → details → confirmation.
 
-For a simple data-collection form (no calendar) → [`clone-form-template.md`](forms-booking.md#clone-form-template). For inviting staff to connect their calendars → [`invite-staff-calendar.md`](forms-booking.md#invite-staff-calendar).
+For data collection without a calendar → [`clone-form-template.md`](forms-booking.md#clone-form-template).
 
 ### Prerequisites
 
 1. **Tenant scope verified.** Run `./scripts/verify-tenant-scope.sh` (exit 0 = safe).
-2. **MCP server with `booking_flow_*` tools.** Lives in `@spideriq/mcp` (kitchen-sink) alongside `form_*`. Same package picker rules as forms.
-3. **A cal.com team set up for the tenant.** Booking flows back onto cal.com for the slot grid + staff calendar resolution. Without a cal.com team, `booking_flow_publish` can't provision an event-type. Check with the tenant whether their cal.com team exists; if not, set it up via the dashboard (Settings → Integrations → cal.com).
-4. **(For each staff calendar)** Calendar-OAuth completed via invite. See [`invite-staff-calendar.md`](forms-booking.md#invite-staff-calendar).
+2. **The website (project) is bound.** Services, hours and bookings belong to ONE website.
+3. **MCP `@spideriq/mcp`** (kitchen sink) for the `booking_*` tools, or the HTTP routes.
 
-### The 3-call path
-
-```
-1. (browse) — same as form_list_global_templates but filter for kind='booking'
-2. booking_flow_clone_template / booking_create_flow — clone the template
-3. booking_flow_publish — provision the cal.com event-type + go live
-```
-
-The exact MCP tool names for the booking surface match the form surface where there's parity (`booking_flow_get`, `booking_flow_update`, `booking_flow_delete`, etc.) and add cal.com-specific tools (`booking_flow_publish` provisions cal.com, the staff-invite flow uses dedicated endpoints).
-
-**Resolved 2026-05-24:** there is NO `booking_flow_list_templates` MCP tool. Booking templates browse via `form_list_global_templates({ kind: "booking" })` — the same tool the form-flow surface uses, filtered server-side by `kind`. The `booking_flows` table holds both kinds; the `kind` column disambiguates. Tool at [`packages/mcp-tools/src/publish/forms.ts:1665`](https://github.com/SpiderIQ/SpiderIQ/blob/master/packages/mcp-tools/src/publish/forms.ts#L1665).
-
-#### 1. Browse booking templates
+### The path
 
 ```
-# If the booking-specific MCP helper exists:
-booking_flow_list_templates({ category: "consultation" })
-
-# Fallback — use the generic flows endpoint (filters server-side by kind=booking):
-# GET /api/v1/dashboard/booking/templates/global?kind=booking
+1. booking_template_list({ category: "restaurant" })                → template_id
+2. booking_template_clone({ template_id, name: "Luigi's" })          → your copy (flow + schema)
+3. booking_flow_create({ business_id, name, template_id, flow, schema })   → a draft flow_id
+4. PATCH /api/v1/dashboard/booking/settings                           → opening hours + timezone
+5. service_create({ business_id, name, duration_minutes, … })         → what is booked
+6. POST /api/v1/dashboard/booking/resources (tables, lanes, rooms)    → only when a service needs them
+7. booking_flow_publish({ flow_id })  → confirm_token → again with it
+8. booking_availability_days({ flow_id, month })                      → check that days are free
 ```
 
-Each template comes with a pre-populated flow shape:
+Steps 4-6 and the visitor's side are in [`booking-model.md`](booking-model.md#the-booking-engine--kindbooking). `business_id` is required on a booking flow (a form takes none).
 
-```
-{
-  template_id: "tmpl_...",
-  slug: "30min-consultation",
-  name: "30-minute consultation",
-  category: "consultation",
-  flow: {
-    kind: "booking",
-    flow: [
-      { type: "FormStep", id: "qualify",  fields: [...] },
-      { type: "BookingStep", id: "pick_slot", length_minutes: 30, calendar_pool: "main" }
-    ],
-    theme: { preset: "card-light" }
-  },
-  cal_defaults: { length_minutes: 30, team_id_required: true }
-}
-```
-
-The `BookingStep` is the calendar-picker step (what cal.com renders). It declares `length_minutes` (event duration) and `calendar_pool` (which staff calendars are eligible — typically `"main"` for the tenant's main team).
-
-#### 2. Clone
-
-```
-# Tool name pending grep — see VERIFY note above.
-booking_flow_clone_template({
-  slug: "30min-consultation",
-  name: "Acme consultation"
-})
-// → {
-//     flow_id: "flow_...",
-//     template_id: "tmpl_cloned_...",
-//     status: "draft",
-//     business_id: "biz_...",    // tenant's main business — required for booking
-//     ...
-//   }
-```
-
-Unlike forms, **booking flows DO require `business_id`** — they're scoped to a specific business unit, which is what cal.com sees when it provisions the event-type. The tenant's main business is auto-resolved by the clone tool.
-
-#### 3. Publish (provisions cal.com)
-
-```
-booking_flow_publish({
-  flow_id: "flow_...",
-  title:          "Acme consultation",        # REQUIRED for booking — cal.com event title shown to attendees
-  length_minutes: 30,                          # REQUIRED — event duration
-  team_id:        12345                        # REQUIRED — your cal.com team ID
-})
-# → { dry_run: true, preview, confirm_token: "cft_..." }
-
-booking_flow_publish({
-  flow_id:        "flow_...",
-  title:          "Acme consultation",
-  length_minutes: 30,
-  team_id:        12345,
-  confirm_token:  "cft_..."
-})
-# → { status: "active", flow_id: "flow_...", cal_event_type_id: "evt_..." }
-```
-
-**Critical:** For `kind='booking'`, `title`, `length_minutes`, `team_id` are **REQUIRED**. The cal.com event-type is provisioned with these values — visitors see `title` in their calendar invite, the slot grid shows blocks of `length_minutes`, and the calendar pool is your `team_id`'s connected calendars.
-
-(For `kind='form'`, the same fields are accepted but ignored — opposite of booking. The shared endpoint surface is why `form_publish` accepts the cal.com fields; they're for booking only.)
-
-### Calendar pool — how slot resolution works
-
-Once published, when a visitor lands on `/f/<flow_id>` and reaches the `BookingStep`:
-
-1. SpiderPublish calls cal.com `GET /slots?team_id=<id>&event_type_id=<id>&start=...&end=...`.
-2. cal.com aggregates availability across every connected staff calendar in the team.
-3. cal.com returns 15-min (or `length_minutes`) blocks where ALL staff (or AT LEAST ONE staff, depending on team config) are available.
-4. SpiderPublish renders these blocks. Visitor picks one.
-5. SpiderPublish POSTs `POST /bookings` to cal.com with the visitor's name + email + chosen slot.
-6. cal.com sends ICS invites to (a) the staff member resolved for that slot, (b) the visitor.
-7. SpiderPublish writes the booking row to `booking_submissions`; webhook fires to the tenant's CRM if configured.
-
-If no staff has connected their calendar yet, the slot grid is empty and visitors see "No availability." Solution: [`invite-staff-calendar.md`](forms-booking.md#invite-staff-calendar).
-
-### Customize after clone
-
-Same shape as form customization:
-
-```
-# Add a qualifying question to the FormStep
-booking_flow_add_field({
-  flow_id: "flow_...",
-  step_id: "qualify",
-  field: {
-    id: "service_type",
-    type: "select",
-    label: "What are you booking?",
-    options: [
-      { label: "Initial consultation", value: "initial" },
-      { label: "Follow-up",            value: "followup" }
-    ]
-  }
-})
-
-# Change the theme
-booking_flow_update({
-  flow_id: "flow_...",
-  changes: { flow: { theme: { preset: "minimal-print", tokens: { "--primary": "#0f172a" } } } }
-})
-
-# Change calendar pool (which staff are eligible)
-# NOTE: pool changes happen via cal.com directly — manage team membership there.
-```
-
-**Resolved 2026-05-24:** there is NO `booking_flow_add_field` MCP tool. Booking flows use the same `form_add_field` ([`packages/mcp-tools/src/publish/forms.ts:853`](https://github.com/SpiderIQ/SpiderIQ/blob/master/packages/mcp-tools/src/publish/forms.ts#L853)) — they share the `booking_flows` row schema. Pass the booking flow's `flow_id` and `form_add_field` will land the field correctly regardless of `kind`. For step-level additions on multi-step booking flows, pass the explicit `step_id`.
-
-### Embed + share
-
-Same as forms — `/f/<flow_id>` is the canonical URL for both kinds. Use `form_preview_url` (works for both) or compose `https://<tenant>/f/<flow_id>` directly. Or `form_get_embed_snippet` for inline / popup embeds.
-
-```
-form_preview_url({ flow_id: "flow_..." })
-// → { public_url: "https://spideriq.ai/f/flow_...", ... }
-```
+A choice step with `source: "idap://services"` (or `idap://staff`) is filled with the website's own services when the flow renders; do not copy them into the flow. A step with nothing to choose is skipped. The restaurant template's calendar reads the party size from `filter_by: "party.size"`.
 
 ### Verify
 
 ```
-content_visual_check({
-  page_url: "https://<tenant>/f/<flow_id>",     # NOT /book/<id> for newly-created flows
-  viewport: "desktop"
-})
-# Assert on dom.shadow_hosts.includes("spideriq-form")
+booking_availability_times({ flow_id, date })        # real times, not an empty list
+form_preview_url({ flow_id })                         # the /f/<flow_id> link, for both kinds
+content_visual_check({ page_url: "https://<tenant>/f/<flow_id>", viewport: "desktop" })
+# assert dom.shadow_hosts.includes("spideriq-booking")
 ```
-
-Also confirm:
-- A test booking submission lands in `booking_submissions` (or trigger via the dashboard).
-- The visitor receives the ICS invite.
-- The staff member's calendar shows the new event.
-
-If the ICS invite never arrives: check cal.com event-type config (event-type might be set to "private" or "require approval").
 
 ### Anti-patterns
 
-1. **Calling `form_create_from_template` for a booking template.** It 422s — `Template "X" is kind="booking", not "form".` Use the booking equivalent (`booking_flow_clone_template`).
-2. **Forgetting `title` / `length_minutes` / `team_id` on `booking_flow_publish`.** The cal.com provisioning step needs all three. Publish 422s without them. (For `kind='form'`, the same fields are ignored — opposite default.)
-3. **Publishing before staff have connected their calendars.** The flow is live but the slot grid is empty → visitors see "No availability" and bounce. Always send the staff calendar-invite emails BEFORE publishing.
-4. **Constructing `/book/<flow_id>` for the visitor URL.** Use `/f/<flow_id>` — same as forms. `/book/<id>` is a 301 redirect for `kind='booking'` (back-compat), but constructing the legacy URL is the W13-class footgun. Always use `form_preview_url` / `form_get_embed_snippet`. Rule 62.
-5. **Mixing cal.com-managed config with SpiderPublish-managed.** Team membership, calendar pool, event-type duration → cal.com owns these. Qualifying questions, theme, embed → SpiderPublish owns. Don't try to set event-type duration via `booking_flow_update`.
+1. **Calling `form_create_from_template` for a booking template.** 422: the template is `kind="booking"`.
+2. **Publishing before the hours are set.** Every day is closed and `reason` is `no_business_hours`.
+3. **Passing a made-up `team_id`.** The Cal.com fields are optional; leave all three out.
+4. **Constructing `/book/<flow_id>`.** Use `/f/<flow_id>` from `form_preview_url` / `form_get_embed_snippet`. Rule 62.
+5. **Promising staff calendars, approval or payment at booking.** Not there yet.
 
 ### See also
 
-- [`clone-form-template.md`](forms-booking.md#clone-form-template) — same path, `kind='form'` (no cal.com)
-- [`invite-staff-calendar.md`](forms-booking.md#invite-staff-calendar) — connect staff calendars (do this BEFORE publish)
-- [`build-form.md`](forms-booking.md#build-form) — theme / token / per-question media (applies to booking surface too)
+- [`clone-form-template.md`](forms-booking.md#clone-form-template) — same path, `kind='form'`
+- [`build-form.md`](forms-booking.md#build-form) — theme / token / per-question media
 - [`embed-form.md`](forms-booking.md#embed-form) — inline / popup / standalone embed
-- [`../reference/booking-model.md`](booking-model.md) — `booking_flows` schema, cal.com integration, URL surface
-- [`../reference/tool-surface.md`](tool-surface.md) — `booking_flow_*` tool catalog
+- [`../reference/booking-model.md`](booking-model.md) — the data model and the booking engine
 - [`../../_shared/auth.md`](../SKILL.md) — PAT auth
 
 
@@ -2191,155 +2042,4 @@ Check screenshot for mobile-shaped layout. Forms with `theme.preset: 'fullscreen
 
 ## Invite Staff Calendar
 
-Invite staff to connect their calendar to a booking flow — calendar-OAuth-by-invite. The tenant doesn't ask each staff member to "log into the dashboard and click connect"; instead, staff click a per-staff email link, OAuth into Google/Outlook/iCloud, and they're done.
-
-### When to use
-
-- A tenant has a published `kind='booking'` flow but the slot grid is empty (no staff calendars connected).
-- A staff member changed calendar providers (Gmail → Outlook) and needs to re-connect.
-- A new staff member joined and you're adding them to the booking pool.
-
-If you're cloning the booking template itself → [`clone-booking-template.md`](forms-booking.md#clone-booking-template). If you're authoring the booking flow → not yet covered; see the catalog/CLAUDE.md "Booking flows" section.
-
-### Prerequisites
-
-1. **Tenant scope verified.** Run `./scripts/verify-tenant-scope.sh` (exit 0 = safe).
-2. **A booking flow exists** (`kind='booking'`, status `draft` or `active`). The invite links scope to a specific `flow_id`.
-3. **Staff members' email addresses.** The invite is sent to each staff email; they need to be able to receive it.
-4. **A cal.com team for the tenant.** The team is what aggregates the connected calendars. Configured server-side at tenant onboarding.
-
-### Why calendar-OAuth-by-invite (vs dashboard onboarding)
-
-Staff who deliver bookings often aren't dashboard users — they're delivery contractors, hairdressers, sales reps, estate agents. Getting them through a "create an account, set a password, log in, navigate to Settings, click Integrations, click Connect Calendar" flow is brittle and often fails.
-
-The invite flow:
-1. Tenant adds the staff member by email.
-2. SpiderPublish emails: "[Tenant] wants you to receive bookings via [Flow name]. Click here to connect your calendar."
-3. Staff clicks. Lands on a hosted SpiderPublish page. OAuths into Google/Outlook/iCloud (provider auto-detected from email domain; staff confirms).
-4. Done. Their calendar is in the pool. No password, no dashboard, no follow-up.
-
-Mental model: this is the calendar-equivalent of "sign in with Google" for end users — one click, no account creation.
-
-### The 3-call path
-
-```
-1. (book the flow if not done yet)         — clone-booking-template.md
-2. booking_flow_invite_staff                — provision per-staff invite tokens + send emails
-3. (staff click email, OAuth)               — outside SpiderPublish; verify via staff connection status
-```
-
-Then verify with a slot-grid check.
-
-**Resolved 2026-05-24 — product gap flagged:** there is NO `booking_flow_invite_staff` MCP tool in `@spideriq/mcp` as of this writing. Staff-invite happens via REST at `POST /api/v1/booking/flows/{flow_id}/staff/invite` (file: [`app/api/v1/booking/`](https://github.com/SpiderIQ/SpiderIQ/tree/master/app/api/v1/booking)). Use CLI or curl until the MCP wrapper lands. Tracked for a future MCP-wrapper PR.
-
-#### 1. (Pre-flight) ensure the flow exists
-
-```
-booking_flow_get({ flow_id: "flow_..." })
-// → { kind: "booking", status: "draft" | "active", calendar_pool: "main", ... }
-```
-
-If `status: "draft"` you can still invite staff — they'll be connected by the time you publish. If the response is `kind: "form"`, this recipe doesn't apply (forms don't use cal.com).
-
-#### 2. Send invites
-
-```
-booking_flow_invite_staff({
-  flow_id: "flow_...",
-  staff: [
-    { email: "alice@<tenant-domain>.com", display_name: "Alice (lead consultant)" },
-    { email: "bob@<tenant-domain>.com",   display_name: "Bob" },
-    { email: "carol@<tenant-domain>.com", display_name: "Carol — Tuesdays only" }
-  ],
-  message: "Hi! We're switching to SpiderPublish for client consultations. Please connect your calendar — it's one click."   # optional intro text in the email
-})
-// → {
-//     invited: [
-//       { email: "alice@...", token: "inv_...", invite_url: "https://<tenant>/staff-invite/inv_...", sent_at: "..." },
-//       ...
-//     ],
-//     errors: []   # populated for malformed emails or already-invited staff
-//   }
-```
-
-Each staff member receives an email with the `invite_url`. The token in the URL is single-use, 30-day TTL.
-
-#### 3. Staff click + OAuth (outside SpiderPublish)
-
-When the staff member clicks:
-
-1. SpiderPublish hosts a page at `<tenant>/staff-invite/<token>`.
-2. Page identifies the calendar provider from the email domain (e.g. `@gmail.com` → Google, `@<msft-org>.com` → Outlook). Staff can override.
-3. Staff clicks "Connect Google Calendar." Standard OAuth handshake — Google asks for calendar read + write permission.
-4. Token comes back; SpiderPublish stores it (encrypted at rest) keyed by `(tenant, staff_email, flow_id)`.
-5. Calendar is in the pool. Staff sees a confirmation page; can close the tab.
-
-You don't drive this step programmatically — wait for the staff member.
-
-### Verify the connection landed
-
-```
-booking_flow_list_staff({ flow_id: "flow_..." })
-// → [
-//   { email: "alice@...", display_name: "Alice (lead consultant)", connected_at: "2026-05-...", calendar_provider: "google" },
-//   { email: "bob@...",   display_name: "Bob", connected_at: null, invite_sent_at: "2026-05-..." },
-//   { email: "carol@...", display_name: "Carol — Tuesdays only", connected_at: "2026-05-...", calendar_provider: "outlook" }
-// ]
-```
-
-`connected_at: null` = invite sent but staff hasn't OAuthed yet. Either nudge them, or re-invite with `booking_flow_invite_staff` (idempotent — re-sends the email, refreshes the token).
-
-Once at least one staff member shows `connected_at: <timestamp>`, the slot grid will populate when visitors hit `/f/<flow_id>`.
-
-**Resolved 2026-05-24 — product gap flagged:** there is NO `booking_flow_list_staff` MCP tool. List staff via REST at `GET /api/v1/booking/flows/{flow_id}/staff` (returns `[{actor_id, email, role, calendar_status, connected_at, ...}, ...]`). Tracked for a future MCP-wrapper PR alongside `booking_flow_invite_staff`.
-
-### Slot grid spot-check
-
-The visitor's slot grid is empty if no staff connected. To verify slots populate:
-
-```
-content_visual_check({
-  page_url: "https://<tenant>/f/<flow_id>?step=pick_slot",   # may need to walk through prior FormStep
-  viewport: "desktop"
-})
-# Check for visible time slots in the screenshot.
-```
-
-Or hit the cal.com slot endpoint directly:
-
-```bash
-# Example — slot lookup for the next 7 days
-curl -s "https://api.cal.com/v1/slots?event_type_id=<evt_id>&start=$(date -u +%Y-%m-%d)&end=$(date -u -d '+7 days' +%Y-%m-%d)" \
-  -H "Authorization: Bearer <cal-com-token>"
-# Returns array of slots; empty array = no availability.
-```
-
-### Re-invite / revoke
-
-```
-# Re-send the invite (refreshes the token, sends a new email)
-booking_flow_invite_staff({ flow_id, staff: [{ email: "bob@..." }] })
-
-# Revoke a staff member's access — they stop appearing in the slot grid pool
-booking_flow_remove_staff({ flow_id, email: "carol@..." })
-// → { removed: true, connected_at_removed: "..." }
-```
-
-Removal also revokes the stored OAuth token server-side (the cal.com integration disconnects). Staff can re-invite by repeating step 2.
-
-### Anti-patterns
-
-1. **Sending the invite email manually by copy-pasting the `invite_url`.** Use the email payload — it includes the right CTA + branding. Manual emails miss the auto-detected calendar provider hint + can land in spam.
-2. **Publishing the booking flow BEFORE inviting staff.** The flow is live but `/f/<flow_id>` shows "No availability." Visitors bounce. Invite first, wait for connection, THEN publish.
-3. **Inviting staff with personal calendars they don't want exposed.** Staff calendars are read for availability AND written-to with new bookings. If the staff member has personal events on the same calendar, they show as "busy" (good — avoids double-booking) but the calendar shows the booking event too (sometimes unwanted privacy-wise). Solution: a dedicated work calendar.
-4. **Asking staff to "just give me their Google password" as a workaround.** Don't. Wait for them to OAuth. The OAuth flow is faster than account+password setup AND doesn't store their password.
-5. **Mixing calendar providers in unsupported ways.** Some cal.com configs only allow one provider per team. Test the slot grid after every staff connects to confirm cal.com handles your mix.
-
-### See also
-
-- [`clone-booking-template.md`](forms-booking.md#clone-booking-template) — clone the booking flow before inviting staff
-- [`embed-form.md`](forms-booking.md#embed-form) — embed the booking flow on a host page
-- [`../reference/booking-model.md`](booking-model.md) — cal.com integration internals
-- [`../reference/tool-surface.md`](tool-surface.md) — `booking_flow_*` tool catalog
-- [`../../_shared/auth.md`](../SKILL.md) — PAT auth
-- catalog/CLAUDE.md → "Calendar-OAuth-by-invite" — internal canonical pattern
+**Not available.** There is no staff invite, no calendar connection and no tool or route for either yet. Free times come from the website's hours, services and resources ([`booking-model.md`](booking-model.md#the-booking-engine--kindbooking)). Do not send a staff member anywhere and do not call cal.com.
