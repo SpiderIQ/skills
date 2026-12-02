@@ -110,7 +110,7 @@ The agent inherits the site theme automatically. Override from the light DOM:
 3. **Headless** — `getState()` + `opvs-agent:state` + `send()`/`respondToWidget()`.
 
 Full token/part/event/headless reference: **`apps/opvs-agent/CUSTOMIZATION.md`** in the monorepo
-(also at https://docs.spideriq.ai/docs/site-builder/agent-embed).
+(also at https://publish.spideriq.ai/docs/ai-agents/agent-embed).
 
 ## Gotchas
 

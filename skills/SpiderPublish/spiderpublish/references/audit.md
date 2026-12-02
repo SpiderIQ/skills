@@ -213,7 +213,7 @@ Same shape as `PageAuditResult` from `content_export_page` — bucketed by scope
 }
 ```
 
-**Mutation rules** (P5 — see [PageAuditor.audit_block_insertion](https://docs.spideriq.ai/api-reference/content/insert-section)):
+**Mutation rules** (P5 — see [PageAuditor.audit_block_insertion](https://publish.spideriq.ai/docs/api-reference/content)):
 
 | Severity | Rule | Catches |
 |---|---|---|

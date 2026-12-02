@@ -46,7 +46,10 @@ Deploy only when you touched a **template, theme or section**.
 
 ## Auth + two URL surfaces (one PAT)
 
-`SPIDERIQ_PAT` = Bearer `client_id:api_key:api_secret`. The token identifies the
+The key is a Bearer token: a personal key `spideriq_pat_…`, or the older
+`client_id:api_key:api_secret`; both work. This skill's own HTTP methods read it from
+`SPIDERIQ_PAT`. The CLI and the MCP server do not read that name: there, save the key
+once with `spideriq auth login --token <key>`. The token identifies the
 brand — you do **not** put a workspace id in the URL. The PAT is self-identifying
 (`spideriq_pat_<agent_ref>_<secret>`; legacy `<32-hex>` still works) and carries an
 `opvsAddress` (`<name>@opvs.run`) — you are ONE account, so re-auth from a new
@@ -302,6 +305,7 @@ The user names ONE noun. That noun tells you which reference AND which package:
 | component, marketplace, section library | default+ | `references/components.md` · `references/marketplace.md` |
 | theme, template, starter site, deploy | any universe | `references/templates-deploy.md` |
 | **edit templates/components as FILES in a coding tool, `spideriq dev`, AGENTS.md, push** | CLI, not MCP | `references/local-development.md` |
+| **edit a builder website (`site.html`, pages, sections) as FILES: `spideriq site pull/push/check`** | CLI, not MCP | `references/local-development.md` |
 | docs, API reference, OpenAPI | authoring: any · **ask/search: kitchen sink** | `references/content.md` · `references/docs-site-design.md` |
 | collection, case studies, products, custom type | any universe | `references/collections.md` |
 | **directory, listings, programmatic SEO, "a page per city"** | any universe | `references/directory-pages.md` |
@@ -312,7 +316,7 @@ The user names ONE noun. That noun tells you which reference AND which package:
 | **funnel, multi-step flow** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/funnels.md` |
 | **press, newsroom, media kit** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/press-newsroom.md` · `references/press-page-design.md` |
 | **site members, sign-in, ban, erase, member profile, "My profile"** | HTTP · CLI `spideriq members` · MCP: **kitchen sink only** | `references/members.md` |
-| **comments, likes, reports, comment bans, who may comment** | HTTP · CLI `spideriq community` · MCP: **kitchen sink only** | `references/community.md` |
+| **comments, likes, member chat rooms, reports, comment bans, who may comment** | HTTP · CLI `spideriq community` · MCP: **kitchen sink only** | `references/community.md` |
 | **course, online course, lessons, quiz, enroll learners** | HTTP · CLI `spideriq content courses` · MCP: **kitchen sink only** | `references/courses.md` |
 | agent, chatbot, AI assistant | `agent_flow` in default+ | `references/agent-embed.md` |
 | domain, DNS, go live | any universe | `references/content.md` |
@@ -476,8 +480,8 @@ is pending* invents a blocker. See the hard gate above.
 | The changelog page renders in the wrong order (v2.10.0 below v2.2.0) | fix the DATES, or `listChangelog(sort="version")` / the `sort_semver` filter — NEVER Liquid's built-in `sort` | `references/changelog.md` |
 | Run a newsroom — publish a press release, with press contacts, a boilerplate and a downloadable media kit | `createPressContact`→`createPressBoilerplate`→`createPressKit`→`createPressRelease`→`publishPressRelease` (or `schedulePressRelease` / `embargoPressRelease`) | `references/press-newsroom.md` |
 | Manage a site's members — approve, invite, ban (preview → confirm), erase, set which profile fields members see and edit | `members_list`→`members_approve` · `members_ban`(dry_run)→`members_ban`(confirm_token) · `members_profile_schema_set` | `references/members.md` |
-| Moderate a site's comments — work the report queue, hide / pin / delete (preview → confirm), stop a member commenting until a date | `community_reports_list`→`community_report_resolve` · `community_ban_commenting`(dry_run)→(confirm_token) | `references/community.md` |
-| Build an online course — modules, lessons, a quiz, publish the course page, enroll a CRM person (lessons are not gated yet) | `course_create`→`course_module_create`→`course_lesson_create`(status=published)→`course_quiz_create`→`course_publish` · `course_enrollment_grant` | `references/courses.md` |
+| Moderate a site's comments and chat — work the report queue, hide / pin / delete (preview → confirm), stop a member commenting and chatting until a date | `community_reports_list`→`community_report_resolve` · `community_ban_commenting`(dry_run)→(confirm_token) | `references/community.md` |
+| Build an online course — modules, lessons, a quiz, publish the course page, enroll a CRM person (lessons open by enrollment) | `course_create`→`course_module_create`→`course_lesson_create`(status=published)→`course_quiz_create`→`course_publish` · `course_enroll_by_email` / `course_enrollment_grant` · `course_funnel_create` (free) · `course_emails_set` | `references/courses.md` |
 | **Design the newsroom PAGE** — compose the press components, pick 1 of 6 `newsroom*` starters (the release list self-binds to `press`) | `listSiteTemplates`→`applySiteTemplate`(`newsroom-minimal`\|`-startup-dark`\|`-startup-light`\|`-corporate`\|`-agency`) · or `createPage`→`insertSection`(`sys-press-releases`·`sys-press-kit`·`sys-press-marquee`) — a `featured`/`grid` release index needs `createPage(blocks=[{layout:…}])`, NOT `insertSection` | `references/press-page-design.md` |
 | Define a custom content type + fill it (case studies, team, FAQs, products) | `createCollection`→`bulkCreateCollectionRecords`→`updateCollectionRecord`(publish)→`updateCollection`(is_public) | `references/collections.md` |
 | Edit header/footer nav | `getNavigation` · `updateNavigation` | `references/content.md` |

@@ -10,6 +10,7 @@
 |---|---|
 | change a site's Liquid templates, sections, snippets, layout, or its own components, and SEE the result before it ships | **this page** — `spideriq dev --site <domain>` |
 | create or edit a page, post, doc, form, booking, setting, navigation | the API (`references/content.md`, `forms-booking.md`, …) |
+| edit a builder website (`site.html`, `pages/*.html`, `sections/`) as files | `spideriq site`, below |
 | change a global (`is_global`) component | nobody does: copy it to a new slug |
 
 ## Steps
@@ -74,7 +75,40 @@ Only changed files are sent, only to the site the folder came from, and every wr
 | a component | on the next request, within ~60 s (edge cache) — no deploy |
 | a template under `theme/` | on the site's next deploy (`spideriq content deploy`, preview → confirm) |
 
-## Gotchas
+## A builder website as files — `spideriq site`
+
+A builder website (HTML pages and parts, label `<label>.sites.spideriq.ai`) is a different folder from
+the Liquid one above: its files are on the server and have versions. `spideriq site --help` must list
+`pull`; an older CLI does not have it.
+
+```bash
+export SPIDERIQ_TOKEN=...                     # the site's key; or -w <workspace>, or the saved login
+spideriq site list                            # the sites this key reaches
+spideriq site pull happy-paws                 # copy it into ./happy-paws (or --dir <folder>)
+cd happy-paws                                 # read AGENTS.md first: it is the site's own guide
+spideriq site status                          # what changed here (no network)
+spideriq site push --dry-run                  # what would be sent; writes nothing
+spideriq site push --note "new hero text"     # changed and deleted files, as one new draft version
+spideriq site check                           # file:line: message + fix; exit 1 on fail or error
+spideriq site preview                         # the link to give the person
+```
+
+`history` and `diff` show the versions. `--format json` makes every answer data.
+
+- **Only the person publishes.** Stop at `check`, and give the person the preview link. `publish` and
+  `undo --to <n>` need a key with `site:publish` and a yes from a person; never pass `--yes` for them.
+- **A refused push wrote nothing.** "Changed on the server since you copied them" names the files.
+  Run `pull`: your other edits are kept. For a file changed on both sides, save your version outside the
+  folder, run `pull --theirs <file>`, and apply your change to that text.
+- **More than 50 files go in groups.** A stop between two groups says what is saved and what is not;
+  push again sends only the rest.
+- **`site.html` is a draft.** Its settings go live when the person publishes, like every other file.
+- **`PARTS.md` and `parts/` are read-only** and never sent; a pull restores them.
+- **Pictures go under `media/`** as JPEG, PNG, WebP or SVG. The server shrinks them, so the next pull may
+  bring back smaller bytes under the same name.
+- `.spideriq-site.json` is the copy's bookkeeping: leave it. It holds no key.
+
+## Gotchas (the Liquid folder)
 
 - **A page set to `default` renders `templates/page.liquid`, not `index.liquid`** — the home page
   included. `templates.md` lists which file each page template and URL renders, for this site.

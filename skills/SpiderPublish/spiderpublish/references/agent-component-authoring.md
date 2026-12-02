@@ -113,7 +113,7 @@ element's inline `style`:
 Leave a token at its `var(--brand, …)` baseline → the tenant's theme wins (true brand-inherit).
 Override with a raw value (`#0b5`, `18px`, `'Inter',sans-serif`) → that wins. Deeper restyle:
 `::part(panel|launcher|message|send-button)` from the light DOM. Full token/part/event reference:
-`apps/opvs-agent/CUSTOMIZATION.md` (also https://docs.spideriq.ai/docs/site-builder/agent-embed).
+`apps/opvs-agent/CUSTOMIZATION.md` (also https://publish.spideriq.ai/docs/ai-agents/agent-embed).
 
 ## Gotchas
 

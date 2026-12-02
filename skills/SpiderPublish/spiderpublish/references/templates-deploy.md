@@ -184,7 +184,7 @@ If you want to author your OWN site template to publish to the marketplace → [
 
 1. **Tenant scope verified.** Run `./scripts/verify-tenant-scope.sh` (exit 0 = safe).
 2. **Target tenant has minimal existing content.** Apply-site-template doesn't OVERWRITE existing pages — it ADDS new drafts. If the tenant already has 50 published pages, you'll end up with 50 + N pages. Best on fresh or near-fresh tenants.
-3. **Template slug known.** Discover with `content_list_site_templates` (filters: `industry`, `use_case`, `tag`, `is_featured`).
+3. **Template slug known.** Discover with `content_list_site_templates` (filters: `industry`, `use_case`, `tag`, `is_featured`, `vendor`). With no `vendor` you see the general marketplace; with one you see only that vendor's templates, shown in general or not. Applying by slug never depends on it.
 
 ### The 4-call path
 

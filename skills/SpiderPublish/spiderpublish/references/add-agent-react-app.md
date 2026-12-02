@@ -109,4 +109,4 @@ component. `renderToString` output is always credential-free.
 - **Registry line is required.** Without `@spideriq:registry=https://npm.spideriq.ai` in `.npmrc`,
   `npm install @spideriq/agent-react` resolves against public npm and 404s.
 - **Not `spiderflows`/`lead-search`.** Those FIND prospects; this embeds an already-hired agent.
-- End-user docs (for the client's own devs): `https://docs.spideriq.ai/site-builder/add-agent-to-react-app`.
+- End-user docs (for the client's own devs): `https://publish.spideriq.ai/docs/ai-agents/agent-embed`.

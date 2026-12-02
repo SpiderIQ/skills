@@ -44,7 +44,8 @@ refresh (15 minutes at most) and the person's login on other sites is untouched.
 **Delete login vs erase.** Delete login removes their sign-in on that site; the CRM Person and
 the member row's history stay, and they may sign up again. Erase removes the login, the member
 row and the values of this site's profile fields together (the CRM Person itself stays); the
-preview lists the fields it will clear. Neither can be undone.
+preview lists the fields it will clear, and which comments and chat messages go or stay under
+"Deleted account" (`community.md` § Erase). Neither can be undone.
 
 ---
 

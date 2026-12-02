@@ -1,8 +1,8 @@
 # Build an online course — modules, lessons, quizzes, enrollments
 
 > **REQUIRES — read before you plan.**
-> **On MCP?** ✅ The 32 `course_*` tools are in `@spideriq/mcp` (kitchen sink) **ONLY** — not in the atomic `@spideriq/mcp-publish` slice. HTTP fallback: `/api/v1/dashboard/content/courses/*` with the Bearer PAT. CLI: `spideriq content courses …`.
-> **Lessons are gated.** `/courses/{course}/{lesson}` opens only for a signed-in site member who is **enrolled** (you enroll them) and has the lesson **unlocked**; a preview lesson is open to anyone. Not enrolled → the course page. Locked → the outline and why. Self sign-up and checkout come later. Two things are NOT behind the gate: the **video file** itself (a plain media URL) and quiz **questions** read by form id (answers never are). Say so if asked.
+> **On MCP?** ✅ The 36 `course_*` tools are in `@spideriq/mcp` (kitchen sink) **ONLY** — not in the atomic `@spideriq/mcp-publish` slice. HTTP fallback: `/api/v1/dashboard/content/courses/*` with the Bearer PAT. CLI: `spideriq content courses …`.
+> **Lessons are gated.** `/courses/{course}/{lesson}` opens only for a signed-in site member who is **enrolled** (see *Getting learners in*) and has the lesson **unlocked**; a preview lesson is open to anyone. Not enrolled → the course page. Locked → the outline and why. Paid checkout is not available yet. Two things are NOT behind the gate: the **video file** itself (a plain media URL) and quiz **questions** read by form id (answers never are). Say so if asked.
 > **Content is live on PUBLISH** (~60s edge cache). A site needs ONE deploy after the renderer update before its `/courses` pages exist.
 
 A course is the fifth content type next to pages, posts, docs and press. It is
@@ -15,6 +15,7 @@ built from four things, top to bottom:
 | **Lesson** | A titled step inside a module, in order. `kind=standard` has its own body (markdown is fine) + optional video; `kind=page` shows an existing page (needs `page_id`) with the quizzes under it — **attaching a page locks it**: its own address stops answering, and menus, sitemap, llms.txt, `.md` and funnel steps drop it, until no lesson uses it. `is_preview` marks a free sample. Its own unlock rule: `unlock_after`, `unlock_at`, `unlock_after_days`. **Lessons start as DRAFT — only PUBLISHED lessons appear in the public outline.** |
 | **Quiz** | An existing **form** (a `kind=form` flow — build it with the form tools first) attached to a lesson, with a `pass_mark` (default 70) and `required_to_unlock`. Mark answers on the form's choice fields: `correct: ["b"]` and `points: 2` (`select`, `picture_choice`, `checkbox` with options). |
 | **Enrollment** | A CRM person (contact) on a course: `active`, `completed` or `revoked`, with a percent complete. Every change is written on the person's CRM timeline. |
+| **Learner emails** | Two per course, on by default: **welcome** (enrolled) and **next_lesson** (a lesson just opened). Each has `enabled`, `subject`, `body` (plain text). |
 
 ---
 
@@ -35,6 +36,23 @@ Then read it the way a visitor's site does: `GET /api/v1/content/courses/{slug}`
 `?format=md`) returns the course with its **outline** — module titles, lesson titles, durations,
 preview flags. It never returns a lesson body or video.
 
+## Getting learners in
+
+- **A signed-in member, free course** — the site's own page calls `POST /api/v1/content/members/courses/{slug}/enroll` with the member's session. POST only (a link never enrolls anyone); rate limited. 409 `course_is_paid` on a paid course, 403 when the membership is waiting for approval or belongs to another site, 403 `enrollment_revoked` when staff removed this learner. Enrolling never creates a member: the site's join policy decides who may sign up.
+- **You, by email** — `course_enroll_by_email { course_id, email }`. A member of the site is enrolled now (`manual`); anyone else is enrolled AND invited by email (`invite`), and lessons open once they accept. Inviting needs the brand's Admin role (a workspace API key has it).
+- **You, by CRM person** — `course_enrollment_grant` / `course_enrollment_revoke`. A removed learner cannot enroll themselves again; only staff (grant, or by email) let them back in.
+- **A funnel** — `course_funnel_create { course_id }`: Sales page → Welcome, as DRAFT pages that link to the course. Edit and publish them like any page. One per course; repeating the call returns the same one. Free courses only.
+
+⚠️ **Paid checkout is not available yet.** You can set a price, and staff can still enroll people by hand, but nobody can pay online: no tool here charges money, and a paid course refuses free sign-up and a funnel.
+
+```
+course_emails_get  { course_id }
+course_emails_set  { course_id, welcome: { subject: "Welcome to {{ course.title }}", body: "Hi {{ learner.first_name }},\nstart here: {{ course.first_lesson_url }}" } }
+course_emails_set  { course_id, next_lesson: { enabled: false } }
+```
+
+Sending one email's settings replaces that email's stored settings; the other is untouched. Placeholders: welcome `learner.first_name` `course.title` `course.url` `course.first_lesson_url` `course.lesson_count` · next_lesson `learner.first_name` `course.title` `course.url` `previous_lesson.title` `lesson.title` `lesson.url`; any other is a 422. Each is sent at most once (per learner, or per learner and lesson), after an invite is accepted.
+
 ## Rules that bite
 
 - **DELETE archives.** `course_archive` and `course_lesson_archive` take the thing off every public surface and keep every learner's history. A module can be deleted only when empty; a quiz only before anyone attempted it (409 otherwise).
@@ -53,7 +71,7 @@ preview flags. It never returns a lesson body or video.
 - **The video percent comes from the learner's browser**, so it is not proof for compliance training.
 - **Search and AI crawlers** see `/courses` and `/courses/{slug}` (sitemap, llms.txt, llms-full.txt) — never a lesson, and a page used as a lesson is left out of them too. `robots: "noindex,follow"` on a course keeps its page out as well.
 - **`courses` is a reserved route base** — a custom collection cannot use it.
-- **Paid courses** need `price_amount` (minor units: 4900 = 49.00) and `currency`. Taking payment is not wired yet; set the price now, sell later.
+- **Paid courses** need `price_amount` (minor units: 4900 = 49.00) and `currency`. Paid checkout is not available yet; set the price now, sell later.
 
 ## CLI
 
@@ -65,6 +83,9 @@ spideriq content courses quizzes create <course_id> <lesson_id> --form <flow_id>
 spideriq content courses apply-unlock <course_id> --unlock-after previous_done --unlock-after-days 0
 spideriq content courses publish <course_id>
 spideriq content courses enrollments grant <course_id> <contact_id>
+spideriq content courses enrollments add <course_id> <email>
+spideriq content courses emails <course_id> [--data '{"welcome": {"enabled": false}}']
+spideriq content courses funnel <course_id>
 ```
 
 ## Showing a course on the site

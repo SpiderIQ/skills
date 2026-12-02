@@ -2047,6 +2047,7 @@ methods:
       category:          { type: string,  required: false, description: 'hero | features | … | authentication | agent' }
       is_featured:       { type: boolean, required: false }
       tag:               { type: string,  required: false }
+      vendor: { type: string, required: false, description: 'Only this vendor''s items, shown in general or not. Omitted = the general marketplace.' }
       agent_form_factor: { type: string,  required: false, description: 'Only with category=agent — section | widget | concierge | headless (maps to the agent_meta.form_factor JSONB filter).' }
     response: { format: json }
 
@@ -2140,6 +2141,7 @@ methods:
     http: GET /content/marketplace/bg-videos
     params:
       category: { type: string, required: false }
+      vendor: { type: string, required: false, description: 'Only this vendor''s items, shown in general or not. Omitted = the general marketplace.' }
     response: { format: json }
 
   listSiteTemplates:
@@ -2149,6 +2151,7 @@ methods:
       industry:    { type: string,  required: false }
       use_case:    { type: string,  required: false }
       is_featured: { type: boolean, required: false }
+      vendor: { type: string, required: false, description: 'Only this vendor''s items, shown in general or not. Omitted = the general marketplace.' }
     response: { format: json }
 
   listPageTemplates:
@@ -2161,6 +2164,7 @@ methods:
       industry:    { type: string,  required: false }
       use_case:    { type: string,  required: false, description: 'opt-in | thank-you | vsl | webinar | sales | pricing | coming-soon | 404' }
       is_featured: { type: boolean, required: false }
+      vendor: { type: string, required: false, description: 'Only this vendor''s items, shown in general or not. Omitted = the general marketplace.' }
       is_single_page: { type: boolean, required: false, description: 'Always sent true by this method — narrows to page templates.' }
     response: { format: json }
 
@@ -2613,6 +2617,7 @@ methods:
     http: GET /dashboard/content/funnels/templates
     params:
       kind: { type: string, required: false, description: 'funnel | form | booking | commerce' }
+      vendor: { type: string, required: false, description: 'Only this vendor''s items, shown in general or not. Omitted = the general marketplace.' }
     response: { format: json }
 
   getFunnelTemplate:

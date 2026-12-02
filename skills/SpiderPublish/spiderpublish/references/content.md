@@ -2883,7 +2883,7 @@ Use `--yolo` on the CLI (`spideriq content deploy --yolo`) if you're iterating o
 | Write `nukeUI()` JavaScript to hide double chrome | Polling setInterval → FOUC + CPU burn | Create header with `category: "header"` — renderer auto-suppresses native |
 | Pass `data: {slug: "x"}` on a component block | 422 since 2026-04-24 | `component_slug: "x"` at the block's top level |
 | `filename="..."` without `preserve_filename: true` on bulk media upload | Prefixed `YYYYMMDD_HHMMSS_` in the key → your relative image URLs break | `preserve_filename: true` (auto-enabled by `upload_local_directory` for `scroll-sequences/*`) |
-| Loop `component_update` + N × `content_update_page` to change a shared component | 10+ calls, risk of partial update | `component_update_and_propagate(slug, ...)` — one call |
+| Loop `content_update_component` + N × `content_update_page` to change a shared component | 10+ calls, risk of partial update | `component_update_and_propagate(slug, ...)` — one call |
 
 ### Cleanup after ship
 

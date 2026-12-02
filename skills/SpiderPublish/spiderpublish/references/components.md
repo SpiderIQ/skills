@@ -563,7 +563,7 @@ component_update_and_propagate(
 )
 ```
 
-### Why not `component_update` + N `content_update_page` calls?
+### Why not `content_update_component` + N `content_update_page` calls?
 
 The legacy path:
 1. PATCH `/components/{id}` with manually-bumped version
@@ -631,7 +631,7 @@ The audit trail stays intact — you can always see "v1.4.4 was a rollback of v1
 ### When to use this
 
 - Your last `component_update_and_propagate` broke something
-- A recent `component_update` introduced a regression you didn't catch before publish
+- A recent `content_update_component` introduced a regression you didn't catch before publish
 - You want to A/B-compare an old version against the current one
 
 ### Common variants

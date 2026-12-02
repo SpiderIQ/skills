@@ -48,6 +48,7 @@ seed page snapshots) meant to be cloned and adapted:
 
 ```
 funnel_template_list()                  # → { items, count }; bundle bodies omitted
+                                        # vendor="<slug>" → only that vendor's; none → the general marketplace
 funnel_template_get({ slug })           # → full flow_config graph + seed_pages
 funnel_template_apply({ slug })         # → clones the graph AND creates its pages
 ```
