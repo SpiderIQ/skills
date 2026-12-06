@@ -13,7 +13,7 @@ description: >
   five-lock tenant defense and the publish-vs-deploy split wrong. Per-tenant,
   PAT-scoped. NOT for sending email (use SpiderMail) or finding prospects (use
   spiderflows / lead-search).
-version: "0.20.0"
+version: "0.60.0"
 category: content
 ---
 
@@ -306,6 +306,7 @@ The user names ONE noun. That noun tells you which reference AND which package:
 | theme, template, starter site, deploy | any universe | `references/templates-deploy.md` |
 | **edit templates/components as FILES in a coding tool, `spideriq dev`, AGENTS.md, push** | CLI, not MCP | `references/local-development.md` |
 | **edit a builder website (`site.html`, pages, sections) as FILES: `spideriq site pull/push/check`** | CLI, not MCP | `references/local-development.md` |
+| **build a builder website through the site-builder tools (list, write, check, preview; the person publishes)** | HTTP | `references/site-folder.md` |
 | docs, API reference, OpenAPI | authoring: any · **ask/search: kitchen sink** | `references/content.md` · `references/docs-site-design.md` |
 | collection, case studies, products, custom type | any universe | `references/collections.md` |
 | **directory, listings, programmatic SEO, "a page per city"** | any universe | `references/directory-pages.md` |

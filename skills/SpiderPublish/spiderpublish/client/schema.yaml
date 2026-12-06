@@ -909,29 +909,69 @@ methods:
 
   # ─────────────────────────────── SETTINGS ───────────────────────────────────
   getSettings:
-    description: Get site-wide settings (name, SEO defaults, analytics, colors, logos, custom head code).
+    description: Get site-wide settings (name, SEO defaults, analytics, colours, logos, head/footer code, extensions, and the account section with the business's own details).
     http: GET /dashboard/content/settings
     params:
       format: { type: string, required: false }
     response: { format: json }
 
   updateSettings:
-    description: Update site settings (UPSERT — singleton per brand). Two-phase gated.
+    description: Update site settings. A save changes only the fields it names; a field sent as null is removed. Includes the `account` section (the business's own name, address, phone, email, opening hours, booking link). Unknown field names are a 422.
     guidance:
-      use: "change site name, SEO defaults, analytics, theme colors, custom head code"
-      next: "deploySite to apply"
-      warn: "Settings are a singleton — PATCH merges; deploy to take effect on the live site."
+      use: "change site name, colours, logos, SEO defaults, analytics, head/footer code, one extension, or the business's own details (account)"
+      next: "none — settings are read when a page is served; no deploy. Verify with getSettings or a page view."
+      warn: "Send only what changes; leaving a field out keeps it, null removes it. Write the business details as top-level `account`, never `extensions.account` (422). Applies at once unless dry_run=true."
     http: PATCH /dashboard/content/settings
     params:
-      site_name:       { type: string,  required: false }
-      seo_title:       { type: string,  required: false }
-      seo_description: { type: string,  required: false }
-      primary_color:   { type: string,  required: false }
-      logo_url:        { type: string,  required: false }
-      favicon_url:     { type: string,  required: false }
-      custom_head:     { type: string,  required: false, description: 'Custom <head> HTML (analytics, meta)' }
-      dry_run:         { type: boolean, required: false }
-      confirm_token:   { type: string,  required: false }
+      site_name:                { type: string,  required: false }
+      site_tagline:             { type: string,  required: false }
+      primary_color:            { type: string,  required: false, description: 'Hex colour' }
+      logo_dark_url:            { type: string,  required: false }
+      logo_light_url:           { type: string,  required: false }
+      favicon_url:              { type: string,  required: false }
+      default_meta_title:       { type: string,  required: false, description: 'Site-wide <title> default when a page sets none' }
+      default_meta_description: { type: string,  required: false }
+      default_og_image_url:     { type: string,  required: false }
+      google_analytics_id:      { type: string,  required: false }
+      custom_head_scripts:      { type: string,  required: false, description: 'Free HTML at the end of <head>; live without a deploy' }
+      custom_footer_scripts:    { type: string,  required: false, description: 'Free HTML before </body>' }
+      social_links:             { type: object,  required: false, description: '{ "<network>": "<url>" }' }
+      surface_color:            { type: string,  required: false, description: 'Hex; page background' }
+      surface_elevated_color:   { type: string,  required: false, description: 'Hex; cards and raised areas' }
+      subtle_color:             { type: string,  required: false, description: 'Hex; borders and dividers' }
+      body_text_color:          { type: string,  required: false, description: 'Hex' }
+      heading_color:            { type: string,  required: false, description: 'Hex' }
+      copyright_text:           { type: string,  required: false }
+      default_seo_title_suffix: { type: string,  required: false, description: 'Appended to every page title' }
+      google_site_verification: { type: string,  required: false, description: 'Search Console meta tag value' }
+      plausible_domain:         { type: string,  required: false }
+      posthog_project_key:      { type: string,  required: false }
+      posthog_api_host:         { type: string,  required: false }
+      default_agent_strategy:   { type: string,  required: false }
+      default_agent_flow_id:    { type: string,  required: false }
+      geo_toggle_enabled:       { type: boolean, required: false }
+      map_providers:            { type: object,  required: false, description: 'Encrypted map browser keys; set them in the dashboard, never paste a plaintext key' }
+      extensions:
+        type: object
+        required: false
+        description: 'Extension objects by key (sitemap, robots, feeds, opensearch, llms_txt, press). Each key sent replaces that extension; null removes it; keys left out stay. `account` is refused here.'
+      account:
+        type: object
+        required: false
+        description: "The site owner's facts, read by templates as {{ account.<field> }} and emitted as LocalBusiness JSON-LD. Fields merge one by one; null on a field removes it; account: null removes the section."
+        properties:
+          name:        { type: string, required: false, description: 'Max 255' }
+          street:      { type: string, required: false }
+          city:        { type: string, required: false }
+          region:      { type: string, required: false }
+          postal_code: { type: string, required: false, description: 'Max 32' }
+          country:     { type: string, required: false, description: 'Name or ISO code' }
+          phone:       { type: string, required: false, description: 'As it should be shown; max 64' }
+          email:       { type: string, required: false, description: 'Needs @ and a dotted domain' }
+          hours:       { type: array,  required: false, description: 'Up to 50 items, each "Mo-Fr 09:00-17:00" or {days: ["Sa"], opens: "10:00", closes: "14:00"}' }
+          booking_url: { type: string, required: false, description: 'A site path such as /book, or an http(s) link' }
+      dry_run:                  { type: boolean, required: false, description: 'true = preview + confirm_token, nothing stored' }
+      confirm_token:            { type: string,  required: false }
     response: { format: json }
 
   # ──────────────────────────────── MEDIA ─────────────────────────────────────

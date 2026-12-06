@@ -297,7 +297,7 @@ For a 5-paragraph note where you just need the body and don't care about tagging
 3. content_create_post                         — write the draft (opt-in dry_run available)
 4. content_get_post                            — confirm shape (no auditor here yet)
 5. content_publish_post                        — flip status to published
-6. content_deploy_site_production              — push to edge (only if you changed templates/settings; not strictly needed for posts — see below)
+6. content_deploy_site_production              — push to edge (only if you changed templates; not needed for posts or settings — see below)
 ```
 
 #### 1. List existing authors / tags / categories
@@ -415,13 +415,13 @@ content_publish_post({ post_id: "post_..." })
 
 `content_publish_post` is **immediate** — no dry_run/confirm gate on publish for posts (different from pages, where publish defaults to dry_run=true). If you need preview-first, use `content_update_post_status({ post_id, status: "published" })` after a `content_update_post` with `dry_run: true`.
 
-#### 6. Deploy (only if you ALSO changed templates / settings)
+#### 6. Deploy (only if you ALSO changed templates)
 
 Blog posts render via the content API at request time — the Liquid template fetches `/content/posts/<slug>` and renders. **You do NOT need to redeploy the site for a new post to be visible.** The post is live as soon as `content_publish_post` returns.
 
 You only need `content_deploy_site_production` if you also:
 - Changed `templates/blog-post.liquid` (the post-page chrome).
-- Changed `content_settings` (site name, default OG image, navigation).
+- Changed navigation. (Settings such as the site name or default OG image are read per request: no deploy.)
 - Changed `templates/blog.liquid` (the listing page chrome).
 
 For a post-only change: skip deploy. The post is at `https://<tenant>/blog/<slug>` immediately.
@@ -470,7 +470,7 @@ To delete entirely: `content_delete_post({ post_id })`. Phase 11+12 is **opt-in*
 2. **Using `featured: true` instead of `is_featured: true`.** Silent-no-op; the post doesn't get featured.
 3. **`cover_image` instead of `cover_image_url`.** Field name MUST end in `_url`. Silent-no-op otherwise.
 4. **Forgetting to publish.** `content_create_post` lands at `status: "draft"`. The post is at `/blog/<slug>` only after `content_publish_post`.
-5. **Redeploying the site for a post-only change.** Posts render live from the API. Deploy is only needed for template / settings / nav changes.
+5. **Redeploying the site for a post-only change.** Posts render live from the API. Deploy is only needed for template / nav changes; settings are read per request.
 6. **Passing `tags: ["engineering"]` and `tag_ids: [...]`.** Use ONE. `tag_ids` (entity FKs) is the modern path; `tags` is legacy strings. Mixing produces ambiguous post-tag joins.
 
 ### See also
@@ -515,7 +515,7 @@ No publish step — docs go live the moment they're created. No separate deploy 
 
 ### Styling docs (you do NOT have to rewrite the template)
 
-Docs colors/accent come from **site settings**, not from editing the template. `content_update_settings({ primary_color, surface_color, surface_elevated_color, subtle_color, body_text_color, heading_color })` injects CSS custom properties (`--primary`, `--surface`, `--body-text`, `--heading` …) into every page's `<head>`, **including `/docs/*`** — the default `doc.liquid` uses them for links, borders, and text. For extra CSS, use `custom_head_scripts` (a `<style>` block; requires deploy). Only reach for a full `template_upsert('templates/doc.liquid', …)` when you need to change *structure* (sidebar width, breadcrumbs).
+Docs colors/accent come from **site settings**, not from editing the template. `content_update_settings({ primary_color, surface_color, surface_elevated_color, subtle_color, body_text_color, heading_color })` injects CSS custom properties (`--primary`, `--surface`, `--body-text`, `--heading` …) into every page's `<head>`, **including `/docs/*`** — the default `doc.liquid` uses them for links, borders, and text. For extra CSS, use `custom_head_scripts` (a `<style>` block; live without a deploy). Only reach for a full `template_upsert('templates/doc.liquid', …)` when you need to change *structure* (sidebar width, breadcrumbs).
 
 > If `template_get('templates/doc.liquid')` returns a big inline-CSS template, that's **your tenant's** prior customization stored in KV — not what SpiderPublish ships. The default doc theme is small, var-driven, and has no `!important`.
 
@@ -1067,76 +1067,68 @@ content_set_primary_domain({ domain: "acme.com" })
 
 ## Update Site Settings
 
-Change site-wide settings — site name, SEO defaults, analytics, primary color, favicon, custom head/body scripts. The `extra='forbid'` surface — unknown keys 422 loudly.
+Change what is true for the whole site: its name, colours, logos, SEO defaults, analytics, head and footer code, extensions, and the `account` section that holds the business's own details (name, address, phone, email, opening hours, booking link). Unknown field names are refused with 422, never ignored.
 
 ### When to use
 
-- A tenant just got provisioned and needs `site_name`, `favicon_url`, `logo_url`, `tagline` set.
-- You're updating SEO defaults (`default_meta_title`, `default_meta_description`) site-wide.
-- You're rolling out analytics (`analytics_id` for GA, or `custom_head_scripts` for Plausible/Posthog).
-- You're updating the brand palette (`primary_color`, secondary, etc.).
-- You need to set `extensions.feeds` (RSS/Atom/JSON Feed config) — see Wave 6.1.
+- A new site needs `site_name`, `site_tagline`, `favicon_url`, `logo_dark_url` / `logo_light_url`.
+- You are setting SEO defaults (`default_meta_title`, `default_meta_description`, `default_og_image_url`).
+- You are adding analytics: `google_analytics_id`, `plausible_domain`, `posthog_project_key`, or free HTML in `custom_head_scripts`.
+- You are saving the business's own details so every template can show them: the `account` section (see below).
+- You are configuring one extension (`extensions.sitemap`, `extensions.robots`, `extensions.feeds`, …).
 
-For per-page SEO overrides (different `<title>` per page) → set `seo_title` / `seo_description` on `content_create_page` / `content_update_page`. For the visual theme as a whole → [`apply-theme.md`](templates-deploy.md#apply-theme). For navigation menus → [`navigation.md`](content.md#navigation).
+Per-page SEO (`seo_title`, `seo_description`, `canonical_url`) lives on the page, not in settings → `content_update_page`. The theme as a whole → [`apply-theme.md`](templates-deploy.md#apply-theme). Menus → [`navigation.md`](content.md#navigation).
 
 ### Prerequisites
 
 1. **Tenant scope verified.** Run `./scripts/verify-tenant-scope.sh` (exit 0 = safe).
-2. **You know the canonical field names.** Settings is `extra='forbid'` post-Antigravity hardening — unknown keys 422. Use the documented field list below.
+2. **You know the field names.** Use the list below; a misspelt field is a 422, not a silent no-op.
 
 ### The 2-call path
 
 ```
 1. content_get_settings              — see current state
-2. content_update_settings           — Phase 11+12 dry_run + confirm
+2. content_update_settings           — preview, then apply with confirm_token
 ```
 
-No deploy step needed for settings-only changes EXCEPT when you change `custom_head_scripts` / `custom_body_scripts` (those need a deploy to push the new HTML to CF edge).
+**No deploy.** Every settings field, `custom_head_scripts` and `custom_footer_scripts` included, is read when a page is served. Allow about 60 s for the edge cache.
 
 #### 1. Get current settings
 
 ```
 content_get_settings()
 // → {
-//   site_name:                  "Acme Inc",
-//   tagline:                    "We build things",
-//   default_meta_title:         "Acme Inc — engineering blog",
-//   default_meta_description:   "Notes from the Acme engineering team",
-//   primary_color:              "#1f6feb",
-//   favicon_url:                "https://media.spideriq.ai/acme/favicon.ico",
-//   logo_url:                   "https://media.spideriq.ai/acme/logo.svg",
-//   analytics_id:               "G-XXXXXXXXXX",
-//   custom_head_scripts:        "<script>...</script>",
-//   custom_body_scripts:        "",
-//   social_twitter:             "@acme",
-//   social_github:              "https://github.com/acme",
-//   extensions:                 { feeds: { rss_enabled: true, atom_enabled: false, ... } },
+//   site_name:                "Acme Inc",
+//   site_tagline:             "We build things",
+//   default_meta_title:       "Acme Inc — engineering blog",
+//   primary_color:            "#1f6feb",
+//   logo_dark_url:            "https://media.spideriq.ai/acme/logo.svg",
+//   google_analytics_id:      "G-XXXXXXXXXX",
+//   social_links:             { "x": "https://x.com/acme", "github": "https://github.com/acme" },
+//   extensions:               { sitemap: { enabled: true } },
+//   account:                  { name: "Acme Inc", city: "Berlin", phone: "+49 30 1234567" },
 //   ...
 // }
 ```
 
-Read the existing values before mutating. Settings are merged (PATCH semantics on the `settings` dict) — you only pass keys you want to change, but you need to know what's there to avoid clobbering accidentally.
+`account` is always a top-level object (`{}` when nothing is saved). It never appears inside `extensions`.
 
 #### 2. Update (REQUIRED `settings:` wrapper)
 
 ```
 content_update_settings({
   settings: {                          # REQUIRED top-level wrapper — NOT `changes`, NOT flat
-    site_name:                "Acme — engineering",
-    default_meta_title:       "Acme engineering blog — scaling systems at 50M users",
-    default_meta_description: "Notes on Postgres, Kafka, and how we ship.",
-    primary_color:            "#0f172a",
-    custom_head_scripts:      "<script defer data-domain=\"acme.com\" src=\"https://plausible.io/js/script.js\"></script>"
+    default_meta_title:       "Acme engineering blog",
+    account: { phone: "+49 30 7654321" }
   }
 })
-# → defaults to dry_run=true (settings is a destructive op)
-# → { dry_run: true, preview, confirm_token: "cft_..." }
+# MCP tool: no confirm_token → a preview { dry_run: true, confirm_token: "…", … }, nothing stored
 
 content_update_settings({
   settings: { ...same... },
-  confirm_token: "cft_..."
+  confirm_token: "…"
 })
-# → { applied: true, updated_keys: ["site_name", "default_meta_title", ...] }
+# → the whole settings object after the change
 ```
 
 **Critical:** the `settings:` wrapper is REQUIRED. Calls without it return 422 "Field required".
@@ -1144,176 +1136,155 @@ content_update_settings({
 | ✅ Right | ❌ Wrong (422) |
 |---|---|
 | `{ settings: { site_name: "X" } }` | `{ site_name: "X" }` (flat — missing wrapper) |
-| `{ settings: { site_name: "X" } }` | `{ changes: { site_name: "X" } }` (wrong key — `form_update` uses `changes:`, this uses `settings:`) |
+| `{ settings: { site_name: "X" } }` | `{ changes: { site_name: "X" } }` (wrong key — `form_update` uses `changes:`) |
 
-This is THE most common error for agents coming from `form_update`. Save yourself a 422.
+**Which surface previews first.** The MCP tool previews unless you pass `confirm_token` (or `dry_run: false`). The HTTP route (`PATCH /dashboard/content/settings`, this skill's `updateSettings`) and `spideriq content settings --set` apply at once unless you send `dry_run=true`.
 
-#### Phase 11+12 — safe-default dry_run
+### How a save merges
 
-`content_update_settings` defaults to **`dry_run=true`** (destructive — settings affect every page render). The first call returns a preview + `confirm_token`; second call with the token applies.
+A save changes only what it names. Leaving a key out never removes it.
 
-Read the preview's `before` and `after` blocks carefully. Settings can affect every page on the site — a typo in `primary_color` propagates everywhere. The preview is your safety net.
+| You send | What is stored |
+|---|---|
+| `{ account: { phone: "+49 30 7654321" } }` | the phone changes; every other `account` field and every other setting stays |
+| `{ account: { phone: null } }` | the phone is removed; the rest of `account` stays |
+| `{ account: null }` | the whole `account` section is removed |
+| `{ extensions: { sitemap: { … } } }` | the `sitemap` extension is replaced by what you sent; every other extension stays |
+| `{ extensions: { sitemap: null } }` | the `sitemap` extension is removed |
 
-### The canonical field list (post-Antigravity `extra='forbid'`)
+So two writers (an agent, the CLI, the dashboard) can each save their part without wiping the other's. Send `extensions.account` and you get 422 "extensions.account is not writable here": write the facts as the top-level `account`.
 
-Settings is `extra='forbid'`. Unknown keys 422. The documented fields:
+### The account section — the business's own details
 
-#### Identity
+Every field is optional.
 
-| Field | Type | Notes |
+| Field | Limit | Notes |
 |---|---|---|
-| `site_name` | string | Site's display name. Renders in `<title>` (when per-page seo_title is absent), nav logo alt, OG tags. |
-| `tagline` | string | One-line subtitle. Some themes render under `site_name`. |
-| `logo_url` | string (must end `_url`) | Site logo. Renders in header nav typically. |
-| `favicon_url` | string (must end `_url`) | Favicon (ICO/PNG). |
+| `name` | 255 | The business's name as customers know it. |
+| `street` · `city` · `region` | 255 each | Address lines. |
+| `postal_code` | 32 | |
+| `country` | 100 | A name or an ISO code such as `US`. |
+| `phone` | 64 | Written the way it should be shown. |
+| `email` | 320 | Needs `@` and a dotted domain. |
+| `hours` | 50 items | When the door is open (not when a booking can be made). Each item is a string `"Mo-Fr 09:00-17:00"` or an object `{ days: ["Sa","Su"], opens: "10:00", closes: "14:00" }`. Days: `Mo`…`Su`, the full English name, or a schema.org day URL. |
+| `booking_url` | 2,000 | A site path such as `/book`, or an `http(s)` link. Nothing else. |
 
-#### SEO defaults (migration 244)
+**Every template reads them** as `{{ account.name }}`, `{{ account.phone }}`, `{{ account.hours }}` …; an unset field renders empty. `{{ company_name }}` and the other landing-page merge tags are the VISITOR's company — the site owner's own name is `{{ account.name }}`. The full variable list with examples: `content_get_variables` → `account`.
 
-| Field | Type | Notes |
-|---|---|---|
-| `default_meta_title` | string, max 255 | Site-wide default `<title>` when a page doesn't set its own `seo_title`. |
-| `default_meta_description` | string, max 500 | Site-wide default `<meta name="description">`. |
-| `default_og_image_url` | string | Default OG image when a page doesn't set its own. |
-| `canonical_url` | string | Canonical site URL (e.g. `https://acme.com`). Used in `<link rel="canonical">` builds. |
+**Structured data comes free.** A site with `account` facts carries one LocalBusiness JSON-LD block (name, address, phone, email, opening hours) on every page. Nothing to switch on.
 
-#### Colors + theme tokens
+### The field list
 
-| Field | Type | Notes |
-|---|---|---|
-| `primary_color` | hex string | Brand primary. Themes use it for buttons, links, focus rings. |
-| `secondary_color` | hex string | Brand secondary. Some themes use it for accents. |
-| `body_text_color` | hex string | Body copy color. |
-
-#### Analytics + scripts
-
-| Field | Type | Notes |
-|---|---|---|
-| `analytics_id` | string | GA4 / Plausible / etc. ID. Renderer injects standard snippets when set. |
-| `custom_head_scripts` | string (HTML) | Free-form HTML inserted in `<head>`. Use for Plausible script, Posthog, custom OG tags. **Requires deploy.** |
-| `custom_body_scripts` | string (HTML) | Free-form HTML inserted right before `</body>`. Use for chat widgets, GTM. **Requires deploy.** |
-
-#### Social
-
-| Field | Type | Notes |
-|---|---|---|
-| `social_twitter` | string | Twitter handle (e.g. `@acme`). |
-| `social_github` | string | GitHub org URL. |
-| `social_linkedin` | string | LinkedIn URL. |
-| `social_facebook` | string | Facebook page URL. |
-
-#### Extensions
-
-| Field | Type | Notes |
-|---|---|---|
-| `extensions.feeds.rss_enabled` | bool | Enable `/feed.xml`. Wave 6.1. |
-| `extensions.feeds.atom_enabled` | bool | Enable `/atom.xml`. |
-| `extensions.feeds.json_feed_enabled` | bool | Enable `/feed.json` (JSON Feed 1.1). |
-| `extensions.sitemap.exclude_paths` | string[] | Paths to exclude from `/sitemap.xml`. |
-| `extensions.robots.allow_paths` | string[] | Whitelist for `/robots.txt`. |
-
-#### Map provider keys (W3.3 / W5.2)
+#### Identity and look
 
 | Field | Notes |
 |---|---|
-| `map_providers.mapbox.browser_key_encrypted` | Fernet-encrypted Mapbox browser key. Use the dashboard's encrypted-key UI to set; never paste plaintext via MCP (it'd persist plaintext). |
-| `map_providers.google.browser_key_encrypted` | Same for Google Maps. |
+| `site_name` | Display name; the `<title>` fallback. |
+| `site_tagline` | One-line subtitle. |
+| `favicon_url` | ICO/PNG. |
+| `logo_dark_url` · `logo_light_url` | Logo for dark and light backgrounds. |
+| `primary_color` · `surface_color` · `surface_elevated_color` · `subtle_color` · `body_text_color` · `heading_color` | Hex colours; the theme's CSS variables. |
+| `copyright_text` | Footer line. |
+| `social_links` | An object `{ "<network>": "<url>" }`. |
 
-#### Agent-shift digest (W6 — agent-native)
+#### SEO defaults
 
 | Field | Notes |
 |---|---|
-| `agent_shift_digest_cadence` | `"daily" | "weekly" | "off"`. Frequency for the agent-shift digest emails (the "what did my agents change this week" summary). |
-| `geo_toggle_enabled` | bool. Whether the `sys-geo-*` primitives auto-inject. |
+| `default_meta_title` · `default_meta_description` | Site-wide defaults when a page sets none. |
+| `default_seo_title_suffix` | Appended to every page title. |
+| `default_og_image_url` | OG / Twitter image when a page sets none. |
+| `google_site_verification` | The Search Console meta tag value. |
 
-**This list is non-exhaustive but covers the common surface.** Run `content_get_settings()` to see your tenant's complete current shape. If you try to set a field NOT in this list, you get a 422 — Antigravity 2026-05-22 hardening closed the silent-collusion trap where unknown keys persisted but didn't do anything.
+#### Analytics and code
+
+| Field | Notes |
+|---|---|
+| `google_analytics_id` | GA4 ID; the renderer adds the gtag snippet. |
+| `plausible_domain` | The renderer adds the Plausible script. |
+| `posthog_project_key` · `posthog_api_host` | The renderer adds the PostHog snippet. |
+| `custom_head_scripts` | Free HTML at the end of `<head>`. |
+| `custom_footer_scripts` | Free HTML before `</body>`. |
+
+#### Extensions (`extensions.<key>`, each replaced whole when sent)
+
+| Key | Notes |
+|---|---|
+| `sitemap` | `enabled`, `include_drafts`, `include_archived`, `change_freq`. |
+| `robots` | `enabled`, `rules`, `auto_sitemap_link`, `extra_lines`. |
+| `feeds` | `post_count` (1–100, default 20), `full_text` (default false), `include_images` (default true). |
+| `opensearch` · `llms_txt` · `press` | See their own sections. |
+
+#### Other
+
+`account` (above) · `default_agent_strategy` · `default_agent_flow_id` · `geo_toggle_enabled` · `map_providers` (encrypted browser keys — set them in the dashboard, never paste a plaintext key).
+
+Run `content_get_settings()` to see the tenant's full shape.
 
 ### Common patterns
 
-#### Set up analytics on a new tenant
+#### Save the business's details
 
 ```
 content_update_settings({
   settings: {
-    analytics_id: "G-XXXXXXXXXX"
-  }
-})
-# Renderer auto-injects standard GA4 snippet — no custom_head_scripts needed
-```
-
-For Plausible / Posthog / non-GA analytics:
-
-```
-content_update_settings({
-  settings: {
-    custom_head_scripts: "<script defer data-domain=\"acme.com\" src=\"https://plausible.io/js/script.js\"></script>"
-  }
-})
-# Requires deploy to push the new <head> HTML to CF edge.
-```
-
-#### Rebrand — change site name + logo + colors
-
-```
-content_update_settings({
-  settings: {
-    site_name:        "Acme — Reimagined",
-    tagline:          "AI-native, customer-first",
-    primary_color:    "#ec4899",
-    secondary_color:  "#a855f7",
-    logo_url:         "https://media.spideriq.ai/acme/logo-v2.svg",
-    favicon_url:      "https://media.spideriq.ai/acme/favicon-v2.ico"
-  }
-})
-```
-
-Visual changes propagate to every page on next deploy (or next render if rendering live from API).
-
-#### Enable RSS feed
-
-```
-content_update_settings({
-  settings: {
-    extensions: {
-      feeds: {
-        rss_enabled: true,
-        atom_enabled: true,
-        json_feed_enabled: false
-      }
+    account: {
+      name: "Harbor Lane Bakery",
+      street: "14 Harbor Lane", city: "Portland", region: "ME", postal_code: "04101", country: "US",
+      phone: "+1 207 555 0142", email: "hello@harborlane.example",
+      hours: ["Tu-Fr 07:00-15:00", { days: ["Sa", "Su"], opens: "08:00", closes: "13:00" }],
+      booking_url: "/order"
     }
   }
 })
-# After confirm, /feed.xml + /atom.xml are live for the tenant.
+# then again with confirm_token. Pages show the new facts on their next request — no deploy.
 ```
 
-### Deploy after settings change?
+#### Change one detail, remove another
 
-- **No deploy needed** for: `site_name`, `tagline`, `logo_url`, `favicon_url`, `analytics_id`, `default_meta_*`, `primary_color`, `social_*`, `extensions.*`. The renderer reads settings live from the API per request.
-- **Deploy required** for: `custom_head_scripts`, `custom_body_scripts`. These bake into the rendered HTML at deploy time; live changes don't propagate until next deploy.
+```
+content_update_settings({ settings: { account: { phone: "+1 207 555 0199", booking_url: null } } })
+```
 
-For mixed changes (some live, some bake-time), do one `content_update_settings` covering all of them, then `content_deploy_site_production` to push the head/body script changes. The live-read fields update immediately; the baked-in ones update on deploy.
+#### Analytics
+
+```
+content_update_settings({ settings: { google_analytics_id: "G-XXXXXXXXXX" } })
+content_update_settings({ settings: { plausible_domain: "acme.com" } })
+```
+
+#### Rebrand
+
+```
+content_update_settings({
+  settings: {
+    site_name: "Acme — Reimagined", site_tagline: "AI-native, customer-first",
+    primary_color: "#ec4899",
+    logo_dark_url: "https://media.spideriq.ai/acme/logo-v2.svg",
+    favicon_url: "https://media.spideriq.ai/acme/favicon-v2.ico"
+  }
+})
+```
 
 ### Verify
 
 ```
-# Read back
-content_get_settings()
-# Confirm the new values landed.
-
-# Visual check
+content_get_settings()                     # the new values are there
 content_visual_check({ page_url: "https://<tenant>/", viewport: "desktop" })
-# For visual changes (primary_color, logo): check screenshot.
-# For SEO defaults: view-source on the page, check <title> + <meta>.
-# For analytics: check the page source for the script injection.
+# account facts: the page shows them, and view-source has one "LocalBusiness" block
+# SEO defaults / analytics: view-source, check <title>, <meta>, the script
 ```
 
 ### Anti-patterns
 
-1. **Missing the `settings:` wrapper.** `{ site_name: "X" }` → 422 "Field required". Use `{ settings: { site_name: "X" } }`. The most-common agent error coming from `form_update` (which uses `changes:`).
-2. **Setting unknown keys (`extra='forbid'`).** Unknown keys 422. Old behaviour silently persisted them with no effect — Antigravity 2026-05-22 fix closed this. Stick to the documented field list.
-3. **Pasting plaintext map provider keys.** Use the dashboard's encrypted-key UI — MCP doesn't have a "set encrypted" tool today. Plaintext via MCP would persist plaintext.
-4. **Setting `custom_head_scripts` to a multi-line `<script>` with embedded `</script>` tags inside literals.** Browser parses early. Escape: `<\/script>`.
-5. **Forgetting to deploy after changing `custom_head_scripts` / `custom_body_scripts`.** Those bake at deploy time. Other settings update live.
-6. **Confusing `default_meta_title` (site-wide default) with `seo_title` (per-page).** Set `default_meta_title` in settings; set `seo_title` on `content_create_page` / `content_update_page`.
+1. **Missing the `settings:` wrapper.** `{ site_name: "X" }` → 422 "Field required".
+2. **Old or invented names.** `tagline`, `logo_url`, `analytics_id`, `custom_body_scripts`, `social_twitter`, `canonical_url`, `seo_title` → 422. Use the list above.
+3. **Writing the facts inside `extensions`.** `extensions.account` → 422; send top-level `account`.
+4. **Re-sending a whole section to change one field.** Not needed, and it races other writers; send only the field.
+5. **Leaving a field out to delete it.** Leaving it out keeps it. Send `null`.
+6. **Deploying after a settings change.** Not needed; settings are read per request.
+7. **Pasting plaintext map provider keys.** Use the dashboard's encrypted-key UI.
+8. **`{{ company_name }}` for the site's own name.** That is the visitor's company; use `{{ account.name }}`.
 
 ### See also
 
@@ -1321,7 +1292,7 @@ content_visual_check({ page_url: "https://<tenant>/", viewport: "desktop" })
 - [`navigation.md`](content.md#navigation) — menu config (separate from settings)
 - [`custom-domain.md`](integrations.md#custom-domain) — domain config (separate again)
 - [`landing-page.md`](content.md#landing-page) — per-page SEO overrides
-- [`../reference/deploy-protocol.md`](deploy-protocol.md) — gate flavour (safe-default dry_run=true)
+- [`../reference/deploy-protocol.md`](deploy-protocol.md) — gate flavour (the MCP tool previews first)
 - [`../reference/tool-surface.md`](tool-surface.md) — `content_*_settings` tool catalog
 - catalog/CLAUDE.md → "Public API Endpoints" → `/content/settings` route
 

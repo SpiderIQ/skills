@@ -3,6 +3,10 @@
 > **For a coding tool editing a site's templates and components as files** (Claude Code, Codex,
 > Antigravity). Content — pages, posts, docs, forms, booking, settings — stays API work: the rest of
 > this skill. This page is the file workflow around it.
+>
+> **`spideriq dev` is internal:** it needs SpiderIQ's dev server, which only a SpiderIQ staff login can
+> install. A builder website (`site.html`, `pages/*.html`) is a different folder that every customer can use:
+> `spideriq site` below, or the tools over HTTP in `site-folder.md`.
 
 ## When to use
 
@@ -10,7 +14,7 @@
 |---|---|
 | change a site's Liquid templates, sections, snippets, layout, or its own components, and SEE the result before it ships | **this page** — `spideriq dev --site <domain>` |
 | create or edit a page, post, doc, form, booking, setting, navigation | the API (`references/content.md`, `forms-booking.md`, …) |
-| edit a builder website (`site.html`, `pages/*.html`, `sections/`) as files | `spideriq site`, below |
+| edit a builder website (`site.html`, `pages/*.html`, `sections/`) as files | `spideriq site`, below; over HTTP: `site-folder.md` |
 | change a global (`is_global`) component | nobody does: copy it to a new slug |
 
 ## Steps
