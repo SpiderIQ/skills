@@ -2,7 +2,7 @@
 
 > **REQUIRES — read before you plan.**
 > **Token scopes:** `members:read` (lists), `members:write` (invite, approve, type, groups, profile values, the profile schema), `members:moderate` (ban, unban, delete a login, erase). A token without the scope gets **403 `MEMBERS_SCOPE_REQUIRED`** naming the scope — ask a brand admin to grant it; do not retry. Dashboard sessions are not affected.
-> **On MCP?** The 14 `members_*` tools are `@spideriq/mcp` (kitchen sink) **only**. **CLI:** `spideriq members …`. **HTTP:** the routes below with the Bearer PAT.
+> **On MCP?** The 14 `members_*` tools are `@spideriq/mcp` (kitchen sink) **only**. **CLI:** `spideriq members …`. **HTTP:** the routes below with the Bearer PAT. **Skill methods:** the same routes as `listMembers`, `getMemberLogin`, `getMemberActivity`, `inviteMember`, `approveMember`, `setMemberType`, `setMemberGroups`, `banMember`, `unbanMember`, `deleteMemberLogin`, `eraseMember`, `getMemberProfile`, `setMemberProfile`, `getMemberProfileSchema`, `setMemberProfileSchema` — a method that takes `link_id` acts on that member's own site; `inviteMember`, `setMemberGroups` and the profile schema act on the workspace's **default website** (no site selector); another site = MCP `project` or the CLI `--project`.
 > **⚠️ Destructive = preview, then confirm.** Ban, delete login and erase take `?dry_run=true` first (returns a `confirm_token`, valid once), then `?confirm_token=…` to act. A token call with neither is **428 `CONFIRM_REQUIRED`**. The MCP tools and the CLI preview by default.
 > **No deploy needed.** Member changes are live at once; the "My profile" page is served by the site itself.
 

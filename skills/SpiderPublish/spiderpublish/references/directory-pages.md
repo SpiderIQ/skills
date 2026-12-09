@@ -2,7 +2,8 @@
 
 > **REQUIRES — read before you plan.**
 > **Package:** `directory_*` ships in **every** universe (kitchen sink · `mcp-publish` default). Floors: `@spideriq/mcp-publish` ≥ 1.43.0 · `@spideriq/mcp` ≥ 1.91.1 · `@spideriq/cli` ≥ 1.73.1 · `@spideriq/core` ≥ 1.76.0.
-> **Tools:** `directory_create_category` · `directory_import_from_idap` · `directory_bulk_upsert_listings` · `directory_upsert_listing` · `directory_list_categories` · `directory_list_listings` · `directory_get_category` · `directory_update_category` · `directory_delete_category` · `directory_delete_listing` · `directory_refresh_stats` — **11 tools, and that is the whole family.**
+> **Tools:** `directory_create_category` · `directory_import_from_idap` · `directory_bulk_upsert_listings` · `directory_upsert_listing` · `directory_list_categories` · `directory_list_listings` · `directory_get_category` · `directory_update_category` · `directory_delete_category` · `directory_delete_listing` · `directory_refresh_stats` · `directory_idap_category_values` — **12 tools, and that is the whole family.**
+> **Imports past 5,000 rows** (`state`, `cities`, `categories_any`, `after` / `run_id` / `finish`, `directory_idap_category_values`) need the package release that follows this file; an older client sends only the five original filters.
 > **Listings are LIVE ON PUBLISH — no deploy.** Rows land, pages render at request time (~60s edge cache). **Deploy only if you changed a Liquid template or the tenant's `directory_base`.**
 > **Not sure which universe you are in?** SKILL.md → *Step 0*.
 
@@ -99,7 +100,7 @@ directory_create_category(name="Plumbers", slug="plumbers",
   seo_description_template="Compare {category} in {city}. Ratings, reviews, hours.")
 
 directory_import_from_idap(category_slug="plumbers",
-  category_filter="Plumber", country_code="US", rating_min=4.0, limit=5000)
+  categories_any=["Plumber"], state="FL", rating_min=4.0, limit=5000)
 ```
 
 That is the whole directory. **No publish step** — listings default to `status='published'`.
@@ -112,7 +113,7 @@ That is the whole directory. **No publish step** — listings default to `status
 | `/{directory_base}/{category_slug}` | category hub — the list of **cities** that have listings |
 | `/{directory_base}/{category_slug}/{city_slug}` | listings in that city, rating DESC then review_count DESC |
 | `/{directory_base}/{category_slug}/{city_slug}/{listing_slug}` | one listing — contact, hours, breadcrumbs |
-| `/sitemap.xml` | every category, every (category, city), and every published listing — automatically |
+| `/sitemap.xml` | every category with a listing, every city page with **2+** listings, every published listing — automatically (see *The sitemap*) |
 
 **`{directory_base}` defaults to `"directory"` and is renamable per tenant:**
 
@@ -125,6 +126,29 @@ template_update_config(directory_base="ls")   →  /ls/plumbers/manchester/acme
 collection `route_base`. **Renaming is SEO-safe**: the old `/directory/...` URLs keep serving as
 permanent **301** redirects to the new prefix, and `sitemap.xml` switches to advertising only the
 new one. A published CMS page at slug `<directory_base>` renders in place of the built-in hub.
+
+#### The sitemap — what it lists, and how it splits
+
+Nothing to set: the sitemap follows the listings. What it carries:
+
+- **Only pages worth indexing.** A category with no published listing and a city page with
+  **one** listing (a thin page) are left out; the listing itself stays listed. Drafts and
+  archived listings never appear.
+- **Only the site's main domain.** Entries follow the domain's project. A project with its
+  own verified domain lists on that domain; its `*.sites.spideriq.ai` host (and any other
+  host) answers an empty sitemap. With no domain of its own, the `*.sites` host lists.
+- **Nothing on a noindex site.** `index_site=false`, a site-wide `noindex`, or robots.txt
+  `Disallow: /` → an empty sitemap.
+- **True dates.** A listing's `<lastmod>` moves only when its content changes; re-importing
+  the same data leaves it alone.
+- **Past 45,000 addresses it becomes an index** at the same `/sitemap.xml`:
+  `/sitemap-pages.xml`, `-posts`, `-docs`, `-press`, `-courses`, `-collections`,
+  `-directory` (categories + city pages) and `/sitemap-listings-1.xml`, `-2`, … Each
+  listing keeps its file for life (a fixed number), so new listings fill the newest file.
+  Nothing needs resubmitting in Search Console.
+
+Removing a page from the sitemap does not de-index it; a thin city page stays reachable by
+its links.
 
 #### 🔴 The rename is NOT atomic. Deploy in the same breath as the flip.
 
@@ -193,19 +217,79 @@ listing back before you import 5,000.
 
 ```
 directory_import_from_idap(category_slug="plumbers",
-  category_filter="Plumber",     # matches the businesses.categories[] array
-  country_code="US",             # ISO-2, uppercase, exact
-  city="Miami",                  # ILIKE substring
+  categories_any=["Plumber", "Plumbing service"],  # any of these businesses.categories values
+  state="FL",                    # "FL" or "Florida": the directory's own state rule
+  city_exact="Miami",            # an exact town; cities=[...] for several
+  country_code="US",             # ISO-2, from the code, the country name or the address
   rating_min=4.0,                # inclusive
-  limit=5000,                    # hard cap 5000
-  prune=False)                   # see Staleness
+  limit=5000,                    # one page; hard cap 5000
+  dry_run=True)                  # read the plan first; see below
 ```
+
+| filter | matches | note |
+|---|---|---|
+| `categories_any` | a business with **any** of the values in `categories[]` | exact values: list them with `directory_idap_category_values(contains="plumb")` (counts, biggest first, ≤ 500). `category_filter` is the one-value form. |
+| `state` | `region`, after the same normaliser a listing's `state` gets | `"Illinois"`, `"IL"` and `"il"` reach the same rows |
+| `city_exact` / `cities` | `city` exactly | pair with `state`: there is a Springfield in many states |
+| `city` | `city` as a **substring** (ILIKE) | `"Chicago"` also matches *Chicago Heights*; the dry run warns when it spans several places |
+| `country_code` | the derived country (`lead_country_code_v1`) | the corpus often leaves the raw `country_code` empty and fills `country`: the old raw match found **none** of those |
+| `rating_min` | `rating >=` | inclusive |
+
+Every filter reads an index and each page runs under a 10-second time limit.
 
 Reads `norm_cli_*.businesses` **directly** — no scheduler, no sync pipeline, no export step, no
 external call. It carries **every declared column** through: the typed columns land on
 `content_directory_listings`, everything else lands in the listing's `data` JSONB. It returns
-`{upserted, inserted, updated, pruned, failed, source_rows, affected_cities, source_schema,
-fields_mapped, filter, sync_log_id, failures?, prune_skipped_reason?, hint?}`.
+`{created, adopted, updated, collided, collapsed, created_listings, adopted_listings,
+collided_listings, upserted, inserted, pruned, failed, failures, source_rows, affected_cities,
+source_schema, fields_mapped, filter, sync_log_id, run_id, page, next_after, truncated,
+prune_skipped_reason?, hint?}`.
+
+**Run it with `dry_run=true` first.** The dry run makes the same plan against the same rows and
+returns the same counts and lists (uncapped), plus `existing_listings`, `existing_unbound`,
+`items` (each business it would load, with its city, region and categories) and `warnings`, and
+writes nothing — no listing, no sync log, no prune. Read `collided` and the `items`' places before
+the real run.
+
+### More than 5,000 businesses — pages and a run
+
+One call reads one page, at most `limit` (≤ 5,000) businesses, in id order. When more match, the
+result says `truncated: true` and carries `next_after`. The first page also opens a **run** and
+returns its `run_id`:
+
+```
+page 1   {filters…, limit}                 → run_id R, next_after A1, truncated: true
+page 2   {after: A1, run_id: R, limit}     → next_after A2, truncated: true
+  …      (the filter is fixed at page 1; a page sends only after + run_id)
+last     {after: An, run_id: R, limit}     → next_after null, truncated: false
+finish   {run_id: R, finish: true, prune?} → pruned, prune_skipped_reason?
+```
+
+Every business is read exactly once, however the pages are spaced; a page sent twice with the same
+`after` is a retry, not a skip. `finish` reads no page: it closes the run, archives (with `prune`)
+and refreshes the city stats.
+
+**A 300,000-business category** — walk it state by state, one run per state, so each run stays
+small and its prune stays inside its state:
+
+```
+for state in ["AL", "AK", …, "WY"]:
+    r = directory_import_from_idap(category_slug="restaurants", state=state,
+          categories_any=[…], limit=5000, dry_run=True)        # read items + warnings
+    r = directory_import_from_idap(category_slug="restaurants", state=state,
+          categories_any=[…], limit=5000)                       # page 1, opens the run
+    while r.next_after:
+        r = directory_import_from_idap(category_slug="restaurants",
+              after=r.next_after, run_id=r.run_id, limit=5000)
+    directory_import_from_idap(category_slug="restaurants",
+          run_id=r.run_id, finish=True, prune=True)             # archive what left, in that state
+```
+
+The CLI prints the next `--after` / `--run-id` after each page; the dashboard walks the pages
+itself.
+
+A second import of the same category while one is running is refused (HTTP **409**); it is never
+raced.
 
 **"Every declared column" is a generated set, not a hand-written list — and you can read it.**
 
@@ -240,26 +324,126 @@ Set `source_job_id` when you have one so provenance is auditable.
 
 **5000 listings per call.** Paginate above that; larger single calls risk a transaction timeout.
 
-### 🔴 Idempotency is by `slug`, within a category
+### 🔴 Which listing is which — the IDAP import keys on the BUSINESS, bulk upsert on the SLUG
 
-The unique index is **`(category_id, slug)`**. Re-running an import matches on that pair and
-UPDATEs; anything else INSERTs.
+**`directory_import_from_idap`** binds each listing to its IDAP business (`business_id`, unique
+per category). Same-name stores are separate listings — before this, every same-name store in a
+category collapsed into one and the rest were lost with no error (GunGuard: 92 of 4,604). For each
+business the import does exactly one of:
 
-There is **no `external_id` column** and **no `on_conflict` parameter** — not on the table, not in
-`directory_service.py`, not in any tool schema. If you want provenance from a source system, put
-its record id in the listing's **`data` JSONB**, or use **`source_job_id`**. Do not build a sync
-that depends on an idempotency key the platform does not have.
+| | when | the slug |
+|---|---|---|
+| **updated** | a listing is already bound to this business | kept — set once, never rewritten; a rename changes the name, not the URL |
+| **adopted** | a listing with **no** business (bulk-upserted, hand-made) is clearly the same store: its `data.google_place_id` or `data.external_id` equals the business's place id; else the same name + city + state (lowercased, trimmed, state canonicalised) — **one to one only** | kept, so live URLs keep their words |
+| **created** | neither | new: `name-city-st` — `&` → `and`, apostrophes dropped, accents transliterated, the city not repeated when the name ends with it, ≤ 80 chars; a clash in the category adds `-2`, `-3` in business-id order |
+| **collided** | the business, or the row, has **more than one** candidate | **nothing is written**; `collided_listings` names the business and its candidate slugs. Resolve by hand. |
+
+A name + city + state match is refused when both sides carry place ids and they differ: that is
+two stores with one name.
+
+**An updated or adopted listing keeps what it has.** The import never clears a listing:
+
+- **`description`** is replaced only when the business brings a non-empty one; otherwise the
+  listing keeps its own.
+- **`data`** is merged, never replaced. The listing's own keys stay (`seo`, `photo`, `hours`,
+  whatever you stored); the import's keys are added and win on conflict; but an empty import value
+  (`null`, `""`, `[]`, `{}`) never replaces a filled one. `data.raw` is the import's, replaced whole.
+
+**`directory_bulk_upsert_listings`** and **`directory_upsert_listing`** keep their old rule: the
+unique index **`(category_id, slug)`**, re-running UPDATEs the same slug. They never set a business.
+
+There is **no `external_id` column** and **no `on_conflict` parameter**. If you want provenance
+from a non-IDAP source, put its record id in **`data`** (`data.external_id` is what adoption reads),
+or use **`source_job_id`**.
 
 ⚠️ A listing slug is unique **per category**, not per tenant. Two categories may legitimately hold
 the same slug.
+
+### Every listing has a `public_id` — the part of its address that never changes
+
+Every listing, however it was written, gets a **`public_id`**: the type letter `b` + 6 random
+characters from `23456789bcdfghjkmnpqrstvwxyz`, e.g. `bk7q2xd`. Postgres draws it (column default),
+it is never sequential, never changes and is never reused. Every listing read returns it.
+
+```
+GET /content/directory/listings/by-id/{public_id}     →  {listing, category, seo}
+GET /content/directory/listings?google_place_id=ChIJ…  →  the one store with that place id
+```
+
+The by-id body carries the parts a site builds its own address from — `public_id`, `slug`,
+`category_slug`, `city_slug`. SpiderIQ builds no site path. The pattern (owner, 2026-12-07): words
+first, code last — `/l/{slug}-{public_id}`, e.g. `/l/bass-pro-shops-springfield-mo-bk7q2xd`; the
+site reads the code from the last 7 characters and answers a 301 when the words differ. A code not
+of that shape is a 404 before any query. `directory_list_listings(google_place_id=…)` is the agent
+form of the place-id lookup (a claim link).
+
+---
+
+## Build a site without downloading everything
+
+A site — the renderer, or a startup's own Worker — asks for the page it is drawing, never the
+whole directory. Every option below is on the public door
+`GET /content/directory/listings` (the site's domain picks the tenant); `q`, `near`,
+`radius_km`, `sort`, `min_rating`, `min_reviews`, `after` and `fields` are also on the city
+page `GET /content/directory/categories/{category}/cities/{city}`. The agent form is
+`directory_list_listings` (same names) and the CLI form `spideriq directory listings list`
+(`--near`, `--city-slug`, …). **With no option set every door answers exactly as before.**
+
+| The page | Ask for |
+|---|---|
+| A search box | `?q=bass` — name contains it, case ignored, **3–100 characters** (2 is a 422) |
+| "Near me" | `?near=37.21,-93.29&radius_km=25` — nearest first, each with `distance_km`. `radius_km` at most **50** (default 25), `page_size` at most **50** |
+| A state page | `?state=MO` (or `Missouri`) |
+| A city page by slug | `?city_slug=springfield-mo` — the same slug the city pages use |
+| Several categories / all but one | `?category=plumbers,electricians` · `?exclude_category=roofers` |
+| Best first | `?sort=-rating` · `-reviews` · `name` · `-name` · `rating` · `reviews` · `distance` (needs `near`). Listings with no rating or no reviews come **last** in either direction |
+| Only good ones | `?min_rating=4&min_reviews=10` |
+| A map | `?fields=points` — only `id`, `public_id`, `slug`, `name`, `category_slug`, `latitude`, `longitude` (+ `distance_km`) |
+| Only what the map shows | `?bbox=-95.8,29.5,-95.0,30.1` — `minLng,minLat,maxLng,maxLat`, edges included; at most **5 degrees** wide and tall (wider: `state=` + `fields=points`); not with `near` |
+| A list of cards | `?fields=summary` — drops `description`, `enrichment` and `data.seo`; adds `photo_url`: one photo (`data.photo`, else `data.image_url`, `data.thumbnail_url`, the first of `data.images`) or `null` |
+| Counts beside each filter | `?facets=category,state,city` — see *Filter counts* below |
+
+**Filter counts.** `facets=` takes any of `category`, `state`, `city` and adds
+`"facets": {"category": {"values": [{"value", "label", "count", "is_exact"}], "is_exact", "has_more"}}`.
+Each facet counts the listings that match every OTHER option you sent — the `category` facet
+ignores `category=`, `state` ignores `state=`, `city` ignores `city_slug=` and `city=` — so
+"Rifles (12)" stays true while a visitor has another category ticked. The 25 values with the most
+listings come back, largest first (`has_more: true` means there are more). A `city` value is the
+city page slug, with `label` = the city and its `state`. Counting stops at 10,501 matching
+listings: past that every count of the facet carries `is_exact: false` — narrow with `state=` or
+`city_slug=` for exact counts. Not with `updated_since`.
+
+**Paging.** A page with any of these options carries `total`, `total_is_exact` and
+`next_cursor`. `total` is counted up to **10,501** and then stops: `total_is_exact: false` means
+*at least* that many. To walk further, send the previous page's `next_cursor` back as
+`after=` with the same options — every row comes exactly once, at any depth, and `page=` must
+stay out (a 422 says so). `page=` alone still works; on `/listings` it stops at an offset of 10,000. A cursor
+is tied to its sort: a cursor from `sort=name` sent with `sort=-rating` is a 422 — start over.
+
+**Keeping a copy in step.** A site that caches the directory does not re-download it:
+
+```
+GET /content/directory/listings?updated_since=2026-12-01T00:00:00Z&page_size=200
+  → listings: every listing that changed since, oldest change first
+    removed:  [{public_id, slug, category_slug, removed_at, reason}]   reason = deleted | category_deleted | archived
+    next_cursor → send as after= until it is null
+```
+
+Save the time you started the walk and send it as `updated_since` next time. Deleting a listing
+or a whole category fills `removed` (a draft that was never public is not listed). With
+`updated_since` only `category`, `exclude_category`, `fields`, `page_size` and `after` may be
+added; anything else is a 422. `bbox` and `facets` are on `/listings` only, not the city page.
+
+Every read is capped at 5 seconds on the server; a refused option is a **422** whose
+`error.what_you_sent` names the option.
 
 ---
 
 ## Staleness — the thing that will bite you
 
-🔴 **Both import paths are an UPSERT and NEITHER REMOVES ANYTHING.** A business deleted from IDAP,
-or renamed so it now derives a different slug, leaves its **old listing published forever** — and
-every re-import drifts the category further from its source. Nothing errors. The stale listing just
+🔴 **Both import paths are an UPSERT and NEITHER REMOVES ANYTHING.** A business deleted from IDAP
+leaves its **old listing published forever** — and every re-import drifts the category further from
+its source. Nothing errors. The stale listing just
 keeps serving.
 
 **The fix, and it is OFF BY DEFAULT:**
@@ -269,14 +453,25 @@ directory_import_from_idap(category_slug="plumbers", ..., prune=True)
 ```
 
 `prune` **archives** (`status='archived'` — never deletes; reversible with
-`directory_upsert_listing`) every listing the import's own result set did not produce.
+`directory_upsert_listing`) every listing the import **owns** (it carries a business) whose business
+the import's own result set did not produce. A bulk-upserted or hand-made listing, and one the
+import could not adopt (`collided`), is never the importer's to archive.
+
+🔴 **A filtered prune is accepted only on a run's `finish`** (HTTP **422** otherwise). A prune on
+one page of a state filter would archive every listing in every other state. On `finish` it reaches
+only the run's **area** — the `country_code`, `state`, `cities` and `city` it filtered on, matched
+against each listing's own columns. `categories_any` and `rating_min` do not narrow the area:
+inside it, the category ends up holding exactly what the run produced. `finish` with `dry_run`
+returns `would_prune` and archives nothing. An unfiltered single-page call may still send `prune`.
 
 **It refuses rather than guess**, and names which in `prune_skipped_reason`:
 
 | reason | why refusing is correct |
 |---|---|
 | `source_returned_no_rows` | an empty result is far more often a filter that matched nothing than a category that genuinely emptied. Pruning there would archive **everything**. |
-| `source_truncated_at_limit` | the SELECT hit `limit`, so "absent from this page" is a pagination artefact, not a deletion. Raise `limit` or narrow the filter. |
+| `source_truncated_at_limit` | (single call, no run) the SELECT hit `limit`, so "absent from this page" is a pagination artefact. Walk the pages and prune on `finish`. |
+| `run_not_finished_walking` | `finish` came before the last page: what the run did not reach is not gone. |
+| `another_run_wrote_meanwhile` | another import of the category wrote while this run walked; its listings would read as "not produced". Re-run when it is done. |
 
 🔴 **A refusal is an ANSWER, not a transient error.** `pruned: 0` with a reason is the correct
 result; re-running unchanged refuses identically. Change the inputs, do not retry.
@@ -285,9 +480,9 @@ result; re-running unchanged refuses identically. Change the inputs, do not retr
 
 | Surface | Call |
 |---|---|
-| **MCP** | `directory_import_from_idap(category_slug, {category_filter, country_code, city, rating_min, limit, prune})` |
-| **CLI** | `spideriq directory listings import-from-idap <category-slug> --category-filter "Plumber" --country-code US --rating-min 4.0 --limit 5000 --prune` |
-| **Dashboard** | **Content Studio → Directory** (sidebar, between *Collections* and *Docs*) → open a category → the **Import from IDAP** tab, with five filters: category, country, city, `rating_min`, `limit`. The sibling tab is *Paste JSON*. |
+| **MCP** | `directory_import_from_idap(category_slug, {state, city_exact, cities, categories_any, category_filter, country_code, city, rating_min, limit, after, run_id, finish, prune, dry_run})` · `directory_idap_category_values(contains)` |
+| **CLI** | `spideriq directory listings import-from-idap <category-slug> --state IL --categories-any "Plumber" --limit 5000 --dry-run`, then the printed `--after … --run-id …` per page, then `--run-id … --finish --prune` · `spideriq directory idap-categories --contains plumb` |
+| **Dashboard** | **Content Studio → Directory** (sidebar, between *Collections* and *Docs*) → open a category → the **Import from IDAP** tab: state, exact city, country, city substring, `rating_min`, page size, a category picker (*Find* lists the tenant's values with counts), **Preview (dry run)** and **Import from IDAP**, which walks every page and finishes the run (the prune box applies on the finish). The sibling tab is *Paste JSON*. |
 
 ⚠️ The dashboard tab only mounts on a category that **exists** — a category editor opened on a
 missing slug early-returns to a not-found state before the import panel renders. Create the
@@ -330,6 +525,17 @@ Three Liquid templates back the three public routes. Override any of them with `
 They read `listing.*` (the typed columns) and `data.*` (whatever you stored in the listing's `data`
 JSONB). A template change **needs a deploy**; a listing change does not.
 
+What an IDAP import puts in `data`: every business column that is not a typed column, under its
+field id (`category`, `images`, `tagline`, `google_place_id`, …). The jsonb columns arrive as
+**objects**, not JSON text: `data.raw` (the provider's full record) and `data.working_hours`
+(`data.working_hours.Monday`). Keys you stored yourself sit beside them and survive re-imports.
+
+🔴 **`data.raw` is the source record only.** A business's `raw` can also hold what the CRM wrote
+into it (top-level `crm_*` keys: a lead's email, its score, pain points). The import never copies
+a `crm_*` key into a listing, and every public directory read leaves one out even if an older
+listing still stores it; only the workspace's own dashboard read shows the stored row as it is.
+Never put lead or contact data in a listing's `data`: a listing is a public page.
+
 🔴 **Merge tags do NOT work here.** `{{ first_name }}`, `{{ company_name }}` and the rest are
 `/lp/` **lead-scoped only** — they are built from a lead resolved by the `/lp/{page}/{identifier}`
 routes, and on every other route, directory pages included, they resolve to the canonical empty
@@ -345,7 +551,7 @@ their site.
 ## Verify
 
 ```
-directory_list_listings({category_slug: "plumbers", limit: 5})
+directory_list_listings({category_slug: "plumbers", page_size: 5})
 content_visual_check({page_url: "https://<tenant>/directory/plumbers/miami-florida", viewport: "desktop"})
 ```
 
@@ -361,7 +567,14 @@ content_visual_check({page_url: "https://<tenant>/directory/plumbers/miami-flori
   current as the last import someone ran.
 - **Do not claim a re-import cleans up.** It does not, unless `prune=true` — and `prune` can
   legitimately refuse.
+- **Do not send `prune` with a filter on a page.** It is refused (422); send it on the run's
+  `finish`, after the last page.
+- **Do not use `city` (substring) to mean one town.** Use `city_exact` with `state`.
 - **Do not offer `external_id` or `on_conflict`.** Neither exists at any layer.
+- **Do not promise a slug will follow a rename.** An imported listing's slug is set once; build
+  addresses that must survive from `public_id`.
+- **Do not run a real import before its `dry_run`** when the category already holds bulk-upserted
+  rows: a `collided` business is not written.
 - **Do not offer `directory_archive_listing`.** It is not a tool. Archive with
   `directory_upsert_listing(category_slug, slug, status="archived")`.
 - **Do not say `directory_refresh_stats` fixes `listing_count`.** It refreshes `city_stats`.
@@ -373,8 +586,17 @@ content_visual_check({page_url: "https://<tenant>/directory/plumbers/miami-flori
   instantly and the renderer does not; the gap advertises 404s to search engines.
 - **Do not claim a listing is reachable because the hub shows its city.** A listing with an empty
   `city` is on no city page at all, and a city-page walk cannot see it.
+- **Do not read `total` as exact past 10,500.** Check `total_is_exact`.
+- **Do not read a facet count as exact past 10,500 matches.** Check its `is_exact`.
+- **Do not promise a photo.** `photo_url` is `null` when no photo is stored; the import fills one only when the IDAP
+  source had one.
+- **Do not page past 10,000 with `page=`.** Follow `next_cursor` with `after=`.
+- **Do not download the whole directory to draw one page.** Ask for that page (`q`, `near`,
+  `state`, `city_slug`, `fields=points`), and keep a cache in step with `updated_since`.
 - **Do not hand-maintain a list of IDAP fields.** Read `/content/data-sources`; the set is
   generated and gated.
+- **Do not look for CRM or lead data in `data.raw`.** It is the provider's record; `crm_*` keys
+  are never copied or served.
 
 ## See also
 

@@ -24,7 +24,7 @@ is `/api/v1/booking/{flow_id}/submit`.
 
 **Read when:** building a form or booking flow, wiring conditional logic/variables, embedding a
 form, cloning a form/booking template, test-submitting, locking for review, sharing a standalone
-URL, or inviting staff to connect calendars.
+URL, or setting up the people a website's customers book (staff).
 
 
 ---
@@ -503,12 +503,13 @@ form_get_embed_snippet({
 //   }
 ```
 
-Two modes:
+Three modes:
 
 | Mode | Use when |
 |---|---|
 | `inline` | The form is the page hero / a dedicated section — replaces a `<div>` with the rendered widget |
 | `popup` | The form opens from a CTA button (modal iframe, lazy-loaded so it doesn't fetch until clicked) |
+| `panel` | A "Book online" button opens a side panel (full screen on a phone). **The mode for a booking**: pass `site` (the site the booking is published on) and it loads `<site>/f/<id>` |
 
 `prefill` lets you pre-populate hidden fields from the host page (e.g. `{ utm_source: "twitter" }` → `data-prefill-utm_source="twitter"` on the embed element).
 
@@ -518,7 +519,7 @@ The cleanest way to drop the form on a tenant page is the `{% form %}` Liquid ta
 
 ### Embed on an external site
 
-The snippet from step 6 drops anywhere — Webflow, Shopify, WordPress, Framer, plain HTML. The loader bundle is ~3 KB gzip, served from a single CDN URL, and one `<script>` tag handles both inline and popup embeds.
+The snippet from step 6 drops anywhere — Webflow, Shopify, WordPress, Framer, plain HTML. The loader bundle is ~8 KB gzip, served from a single CDN URL, and one `<script>` tag handles inline, popup and panel embeds.
 
 ```html
 <!-- Inline -->
@@ -528,6 +529,11 @@ The snippet from step 6 drops anywhere — Webflow, Shopify, WordPress, Framer, 
 <!-- Popup -->
 <button data-spiderflow-flow="<flow_id>" data-spiderflow-mode="popup"
         data-spiderflow-trigger-text="Start Free Trial">Start Free Trial</button>
+<script src="https://embed.spideriq.ai/v1/loader.js" async></script>
+
+<!-- Booking in a side panel -->
+<button data-spiderflow-flow="<booking_id>" data-spiderflow-mode="panel"
+        data-spiderflow-site="https://your-site.com">Book online</button>
 <script src="https://embed.spideriq.ai/v1/loader.js" async></script>
 ```
 
@@ -882,9 +888,10 @@ Embed a form (or booking) on any page — inline iframe, popup modal, or standal
 
 - A tenant wants the form to live inside one of their pages (`/contact`, `/get-started`) — use **inline**.
 - A tenant has a CTA button that should open the form in a modal — use **popup**.
+- A tenant wants a **booking** ("Book online", "Book a table") on any website, theirs or a third party's — use **panel** with `site` (below).
 - A tenant wants a standalone URL to share via QR code, social bio, or paste into an email — use **standalone** (`/f/<flow_id>`).
 
-All three work for both `kind='form'` AND `kind='booking'`. URL is always `/f/<flow_id>` — never `/book/<id>` for forms. This is the W13-incident-codified rule.
+**Bookings: `panel` (with `site`) or standalone only.** `inline` and `popup` load `forms.spideriq.ai/render/<id>`, which serves forms only: given a booking id, a popup shows a plain "could not be opened here" line (loader 1.4.0+), never the booking. URL is always `/f/<flow_id>` — never `/book/<id>` for forms. This is the W13-incident-codified rule.
 
 ### Prerequisites
 
@@ -967,6 +974,33 @@ What it does:
 - Modal has a close button (top-right); click-outside-to-close.
 
 Use when: the form is a secondary action (CTA on a marketing page, not the page's main content).
+
+#### Panel embed (bookings)
+
+```
+form_get_embed_snippet({
+  flow_id: "<booking_id>",
+  mode: "panel",
+  site: "https://osterialume.it",     # the site the booking is published on
+  button_text: "Book a table"         # default "Book online"
+})
+// → {
+//     mode: "panel",
+//     site: "https://osterialume.it",
+//     snippet: "<button data-spiderflow-flow=\"<booking_id>\" data-spiderflow-mode=\"panel\" data-spiderflow-site=\"https://osterialume.it\">Book a table</button>\n<script src=\"https://embed.spideriq.ai/v1/loader.js\" async></script>",
+//     ...
+//   }
+```
+
+CLI: `spideriq form embed-snippet <booking_id> --mode panel --site https://osterialume.it --button-text "Book a table"`.
+
+What it does:
+- On click, a panel slides in from the right (480 px); on a screen 640 px wide or less it is full screen and the visitor stays on the site.
+- It loads `<site>/f/<id>?embed=panel`, the booking page without its page colour and top spacing; the header (title, site, X) and a loading shimmer show at once.
+- Closes with X, Esc, a click outside, or the phone's Back button. The booking is kept after closing, so reopening keeps the visitor's place.
+- A page's own button can open it: `SpiderFlow.open("<booking_id>", { site: "https://osterialume.it" })`.
+- Without `site` the tool still returns a snippet but adds `warning`: a booking cannot be shown without it.
+- A signed-in member stays signed in only when the panel is on the business's own site; on another website the visitor confirms by email code.
 
 #### Prefill from URL params
 
@@ -1545,7 +1579,7 @@ content_visual_check({ page_url: "https://<tenant>/f/<flow_id>", viewport: "desk
 2. **Publishing before the hours are set.** Every day is closed and `reason` is `no_business_hours`.
 3. **Passing a made-up `team_id`.** The Cal.com fields are optional; leave all three out.
 4. **Constructing `/book/<flow_id>`.** Use `/f/<flow_id>` from `form_preview_url` / `form_get_embed_snippet`. Rule 62.
-5. **Promising staff calendars, approval or payment at booking.** Not there yet.
+5. **Promising a staff member's own calendar or payment at booking.** Not there yet. Approval is: `accepts_requests` ([`booking-model.md`](booking-model.md#requests--a-person-who-approves)).
 
 ### See also
 
@@ -2042,4 +2076,4 @@ Check screenshot for mobile-shaped layout. Forms with `theme.preset: 'fullscreen
 
 ## Invite Staff Calendar
 
-**Not available.** There is no staff invite, no calendar connection and no tool or route for either yet. Free times come from the website's hours, services and resources ([`booking-model.md`](booking-model.md#the-booking-engine--kindbooking)). Do not send a staff member anywhere and do not call cal.com.
+**Not available.** There is no staff invite, no calendar connection and no tool or route for either yet. Staff are the website's members, added by the business ([`booking-model.md`](booking-model.md#staff--booking-a-person)). Free times come from the website's hours, services and resources ([`booking-model.md`](booking-model.md#the-booking-engine--kindbooking)). Do not send a staff member anywhere and do not call cal.com.

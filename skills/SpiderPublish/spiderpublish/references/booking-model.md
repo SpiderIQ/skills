@@ -27,7 +27,7 @@ One row per form / booking / funnel / commerce flow. Key columns:
 | `kind` | text | `'form' | 'booking' | 'funnel' | 'commerce'`. Discriminator — every tool must branch on it. |
 | `name` | text | Display name. Shown on the dashboard list + as `<title>` on `/f/<id>` chrome (when settings.SEO defaults apply). |
 | `business_id` | UUID | FK → `businesses`. For `kind='form'`, the backend resolves a per-tenant sentinel business — pass nothing. For `kind='booking'`, your tenant's main business. |
-| `status` | text | `'draft' | 'active' | 'archived'`. `/f/<id>` 404s until status flips to `'active'` via `form_publish` / `booking_flow_publish`. |
+| `status` | text | `'draft' | 'active' | 'paused' | 'archived'`. `/f/<id>` 404s unless status is `'active'`: `form_publish` / `booking_flow_publish` set it, and unpublishing (`form_unpublish`, or `POST /flows/{flow_id}/unpublish` for a booking flow) makes it `'paused'`. `booking_flow_update` cannot change it. |
 | `flow` | JSONB | The flow document — see "Flow JSONB shape" below. |
 | `schema` | JSONB | Reserved for per-flow schema overrides (rarely used). |
 | `schema_version` | text | Currently `'1.0.0'` for everything. Reserved for forward-compat. |
@@ -114,7 +114,8 @@ A missing weekday is closed. A window that closes at or before it opens runs int
 
 2. **Services**: `service_create` (`duration_minutes`, optional `buffer_before_minutes` / `buffer_after_minutes`). With `needs_resource_kind` (`table` · `lane` · `room` · `equipment`) each booking takes that resource; without it the business takes one booking of that service at a time. A website with one active service never asks; with several the visitor (or your call) must name one.
 3. **Tables, lanes, rooms** (only when a service needs them): `POST /api/v1/dashboard/booking/resources` `{kind, name, quantity, capacity}`. A table is picked by party size (`capacity` ≥ party); `quantity: 3` is three of them.
-4. **Publish**: `booking_flow_publish({flow_id})` → `confirm_token` → call again with it.
+4. **Staff** (only when customers book a person, below).
+5. **Publish**: `booking_flow_publish({flow_id})` → `confirm_token` → call again with it.
 
 ### The visitor's path (all public, no token)
 
@@ -142,9 +143,45 @@ On a tenant site the widget calls `/api/v1/booking/*` on the site's own host (th
 
 A flow published by the site builder and not linked to a calendar is in test mode: the same path, marked `test: true`, no email, no contact. While the website has no hours, a test flow is open 09:00 to 17:00 every day **in the website's timezone, UTC when it has none** (the old test grid was in the visitor's): a visitor in California then sees 01:00 to 09:00. Set the website's timezone.
 
+### Staff — booking a person
+
+A staff member is a **site member**, of a member type with `is_staff` on, whom the business added. Nobody is invited to staff, a member cannot add themselves, and there is no separate staff login.
+
+1. **A type that serves customers**: a member type (group) with `is_staff: true`, and the member active in it (`members` surface).
+2. **Add the person**: `booking_staff_list({candidates: true})` → `booking_staff_add({member_link_id, service_ids})`. Without `service_ids` nobody can book them: `not_bookable` says why (`no_services` · `inactive` · `membership_closed`).
+3. **A step that asks**: the flow's select step with `idap_source: "idap://staff"`. It lists the people who do the chosen service, with "Anyone available" first; with no staff the step is left out.
+
+| Field | Meaning |
+|---|---|
+| `working_hours` | `{"mon": [["09:00","17:00"]]}` in the website's timezone, inside its opening hours. A missing day = not working. `null` = the opening hours. |
+| `time_off` | `[{start, end, reason?}]`, ISO 8601 with an offset. |
+| `accepts_requests` | Off (default): a booking is confirmed at once. On: it is a **request** (next heading). |
+| `active` | Off: nobody can book them for now. Bookings stay. |
+
+`booking_staff_update` changes only what is sent; a list replaces the old one. `booking_staff_remove` previews first (`confirm_token`), keeps the membership and the bookings, and adding the person again brings their hours back. CLI: `spideriq booking staff list|get|add|update|remove`. One person who works for several websites of the same workspace has one day: a booking on one closes that time on the others.
+
+On the website the person has `/members/bookings` (answer requests, see what is coming), `/members/hours` and `/members/services`. Staff pick their own services only when `staff.choose_own_services` is on in the booking settings (off by default).
+
+**Public page.** `{site}/people/<member_link_id>` shows a staff member, with their services, to anyone only when BOTH are on: the business's **Public page** switch on their member type (`public_profile`, off by default) and the person's own **Show my public page** (`show_public_page`, on by default, on `/members/hours`). Only the person changes theirs; the business cannot. Either off = 404. `booking_staff_get` returns both (`public_pages_on`, `show_public_page`). A link that books someone: `/f/<flow_id>?service=<service_id>&staff=<staff_id>`.
+
+### Requests — a person who approves
+
+With `accepts_requests` on, `submit` answers `status: "requested"` and keeps the time. The visitor is told it is a request, not a booking; the person is emailed. Exactly one of these ends it:
+
+| Answer | Tool · CLI | What happens |
+|---|---|---|
+| Yes | `booking_approve` · `bookings approve` | `confirmed`, at the time asked for. |
+| No | `booking_decline` · `bookings decline` | `declined`, the time is free at once. Cannot be undone. |
+| Another time | `booking_suggest` (1 to 3 `starts`) · `bookings suggest --at …` | The time asked for is given up, each suggested time is held, and the visitor picks one on their manage link. |
+| None by `answer_by` | — | `declined` by itself. |
+
+`booking_list({view: "requests"})` is what waits, oldest deadline first; `answer_by` is the deadline. `view: "upcoming"` and `"past"` are the inbox's other tabs.
+
+The business and the person are emailed each request with **Confirm · Decline · Suggest another time**. Each opens a page on spideriq.ai with one button; nothing happens until it is pressed. The link stops working once anyone answers (there, in the dashboard, or on `/members/bookings`), when the request expires, or for a person no longer staff. Agents answer with the tools above, never these links. 409 `REQUEST_EXPIRED` = too late. A visitor who moves a booking with such a person makes a **new request and gives up the old time at once**: read `status` in the answer. A visitor can cancel a request.
+
 ### Not there yet
 
-Staff calendars (Google / Outlook), approving a request, and charging at booking. Do not promise them, and do not send visitors to Cal.com.
+A person's own calendar (Google / Outlook) cannot be connected, and nothing is charged at booking. Do not promise either, and do not send visitors to Cal.com.
 
 ## Visual-check — the Rule 62 assertion
 

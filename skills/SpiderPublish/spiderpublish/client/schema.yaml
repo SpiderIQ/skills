@@ -2807,3 +2807,450 @@ methods:
       dry_run:       { type: boolean, required: false }
       confirm_token: { type: string,  required: false }
     response: { format: json }
+
+  # ─────────────────────────── SITE MEMBERS (people) ──────────────────────────
+  # Methods keyed by link_id act on that member's own site. inviteMember,
+  # setMemberGroups and the profile schema act on the workspace's DEFAULT website
+  # (this skill sends no X-Project-Id); for another site use the @spideriq/mcp
+  # members_* tools (`project` arg) or `spideriq members … --project`. Scopes: members:read
+  # (lists), members:write (invite, approve, type, groups, profile, profile schema),
+  # members:moderate (ban, unban, delete login, erase). Missing scope = 403
+  # MEMBERS_SCOPE_REQUIRED naming it — ask a brand admin, do not retry.
+  # One member = one row per person per SITE: `link_id` (listMembers `id`);
+  # `member_user_id` is the login, global across sites. See references/members.md.
+  listMembers:
+    description: >
+      List the website's members — one row per person per site, pending first,
+      newest joined. Keyset pages: pass next_cursor back as cursor (a cursor only
+      works with the filters it came from). Rows carry the safe sign-in summary
+      (last_sign_in_at, last_device_family, last_country) — never an IP.
+    guidance:
+      use: "see who has joined the site, find a member's link_id before acting on them"
+      next: "getMemberLogin / getMemberActivity for one member; approveMember for pending rows"
+      telemetry_signal_default: "warm"
+    http: GET /dashboard/idap/leads/users
+    params:
+      q:      { type: string,  required: false, description: 'Search name and email (at least 3 characters)' }
+      site:   { type: string,  required: false, description: 'Only this site (project UUID)' }
+      type:   { type: string,  required: false, description: 'Only this member type (slug)' }
+      status: { type: array,   required: false, description: 'pending | invited | active | banned | deleted (repeatable)', items: { type: string } }
+      limit:  { type: integer, required: false, description: 'Rows per page, 1-200 (default 50)' }
+      cursor: { type: string,  required: false, description: 'next_cursor from the previous page' }
+      with_total: { type: boolean, required: false, description: 'Default true; false skips the count (faster)' }
+    response: { format: json }
+
+  getMemberLogin:
+    description: One member's login on their site — pending email change, other brands they belong to.
+    guidance:
+      use: "check one member's login state before a moderation step"
+      next: "getMemberActivity for what they did recently"
+      telemetry_signal_default: "warm"
+    http: GET /crm/site-users/users/{link_id}/login
+    params:
+      link_id: { type: string, required: true, description: 'The member on one site: `id` from listMembers' }
+    response: { format: json }
+
+  getMemberActivity:
+    description: One member's recent activity on their site.
+    guidance:
+      use: "see what a member did recently (sign-ins, actions)"
+      telemetry_signal_default: "warm"
+    http: GET /crm/site-users/users/{link_id}/activity
+    params:
+      link_id: { type: string, required: true, description: 'The member on one site: `id` from listMembers' }
+    response: { format: json }
+
+  inviteMember:
+    description: >
+      Invite someone to the site. Creates the login if new and adds them to the
+      site. Pass login_url (the site's own login page) to email them; without it no
+      email is sent. 409 when the site's member limit is reached. Needs members:write.
+    guidance:
+      use: "add a person to the site as a member"
+      warn: "No login_url = no email. 409 = the site's member limit is reached."
+      telemetry_signal_default: "hot"
+    http: POST /dashboard/members/invite
+    params:
+      email:     { type: string, required: true,  description: 'Their email' }
+      name:      { type: string, required: false, description: 'Display name' }
+      role:      { type: string, required: false, description: 'Member type / role slug' }
+      groups:    { type: array,  required: false, description: 'Group slugs', items: { type: string } }
+      site_name: { type: string, required: false, description: 'Shown in the invite email' }
+      login_url: { type: string, required: false, description: "The site's own login page URL (https://<site>/login)" }
+    response: { format: json }
+
+  approveMember:
+    description: Approve a pending member — their access starts. Needs members:write.
+    guidance:
+      use: "let a pending member in"
+      telemetry_signal_default: "hot"
+    http: POST /crm/site-users/users/{link_id}/approve
+    params:
+      link_id: { type: string, required: true, description: 'listMembers `id`' }
+    response: { format: json }
+
+  setMemberType:
+    description: >
+      Change a member's type on their site (a type the site has; 'admin' only for a
+      brand admin's token). Needs members:write.
+    guidance:
+      use: "move a member to another member type (which also changes their chat room)"
+      telemetry_signal_default: "hot"
+    http: POST /crm/site-users/users/{link_id}/type
+    params:
+      link_id:     { type: string, required: true, description: 'listMembers `id`' }
+      member_type: { type: string, required: true, description: 'Type slug' }
+    response: { format: json }
+
+  setMemberGroups:
+    description: Replace a login's groups on the site. Takes the LOGIN id (listMembers member_user_id), not link_id. Needs members:write.
+    guidance:
+      use: "set which groups a member is in (the full new set)"
+      warn: "Replaces the whole set — send every group they should keep."
+      telemetry_signal_default: "hot"
+    http: PATCH /dashboard/members/{user_id}
+    params:
+      user_id: { type: string, required: true, description: 'member_user_id from listMembers' }
+      groups:  { type: array,  required: true, description: 'The full new set of group slugs', items: { type: string } }
+    response: { format: json }
+
+  banMember:
+    description: >
+      Ban a member from their site. Two-phase: dry_run=true returns the effect and a
+      confirm_token; call again with confirm_token to ban. Neither = 428
+      CONFIRM_REQUIRED. Access ends within one session refresh (15 min at most);
+      their login on other sites is untouched; no end date — lasts until unbanMember.
+      Needs members:moderate.
+    guidance:
+      use: "stop a member using the site at all"
+      warn: "Always dry_run=true first and read the preview. To stop only commenting and chat, use banCommenting instead."
+      telemetry_signal_default: "hot"
+    http: POST /crm/site-users/users/{link_id}/ban
+    params:
+      link_id:       { type: string,  required: true,  description: 'listMembers `id`' }
+      dry_run:       { type: boolean, required: false, description: 'true -> preview + confirm_token' }
+      confirm_token: { type: string,  required: false, description: 'from the preview; sending it bans (once)' }
+    response: { format: json }
+
+  unbanMember:
+    description: Let a banned member back in. Needs members:moderate.
+    guidance:
+      use: "end a site ban"
+      telemetry_signal_default: "hot"
+    http: POST /crm/site-users/users/{link_id}/unban
+    params:
+      link_id: { type: string, required: true, description: 'listMembers `id`' }
+    response: { format: json }
+
+  deleteMemberLogin:
+    description: >
+      Delete a member's login on their site (the CRM Person stays; they may sign up
+      again). Two-phase: dry_run=true, then confirm_token. Neither = 428. Needs
+      members:moderate.
+    guidance:
+      use: "remove someone's sign-in on one site"
+      warn: "Preview first. To also clear their profile values and CRM link on the site, use eraseMember."
+      telemetry_signal_default: "hot"
+    http: DELETE /crm/site-users/users/{link_id}/login
+    params:
+      link_id:       { type: string,  required: true,  description: 'listMembers `id`' }
+      dry_run:       { type: boolean, required: false, description: 'true -> preview + confirm_token' }
+      confirm_token: { type: string,  required: false, description: 'from the preview; sending it deletes (once)' }
+    response: { format: json }
+
+  eraseMember:
+    description: >
+      Erase a member from one site: the login, the CRM link and the profile values
+      this site uses go together (the CRM Person stays). Their comments and chat
+      messages show as "Deleted account" with their words removed; other members'
+      replies stay. Two-phase: the dry_run preview lists what goes and what stays,
+      then confirm_token. Neither = 428. Needs members:moderate.
+    guidance:
+      use: "a member asks to be forgotten by one site"
+      warn: "Not reversible. Preview first and read the counts."
+      telemetry_signal_default: "hot"
+    http: POST /crm/site-users/users/{link_id}/erase
+    params:
+      link_id:       { type: string,  required: true,  description: 'listMembers `id`' }
+      dry_run:       { type: boolean, required: false, description: 'true -> preview + confirm_token' }
+      confirm_token: { type: string,  required: false, description: 'from the preview; sending it erases (once)' }
+    response: { format: json }
+
+  getMemberProfile:
+    description: A member's profile as staff see it — every field of the site's profile, its value, and whether the brand may edit it.
+    guidance:
+      use: "read what a member filled in"
+      next: "setMemberProfile for fields the site lets admins edit"
+      telemetry_signal_default: "warm"
+    http: GET /crm/site-users/users/{link_id}/profile
+    params:
+      link_id: { type: string, required: true, description: 'listMembers `id`' }
+    response: { format: json }
+
+  setMemberProfile:
+    description: >
+      Set a member's profile values — only fields the site lets admins edit
+      (editable_by admin|both). values = {field key: value}; null clears. Values are
+      type-checked (422 names the bad key). Needs members:write.
+    guidance:
+      use: "fill or correct a member's profile on their behalf"
+      telemetry_signal_default: "hot"
+    http: PATCH /crm/site-users/users/{link_id}/profile
+    params:
+      link_id: { type: string, required: true, description: 'listMembers `id`' }
+      values:  { type: object, required: true, description: '{field key: value | null}' }
+    response: { format: json }
+
+  getMemberProfileSchema:
+    description: >
+      The site's member profile: its fields in order — each a People custom field
+      with visibility (public|members|staff), editable_by (member|admin|both) and
+      required (none|signup|always) — the "members can see each other" switch, and
+      the People custom fields not used yet.
+    guidance:
+      use: "see which profile fields members have before changing them"
+      next: "setMemberProfileSchema"
+      telemetry_signal_default: "warm"
+    http: GET /dashboard/members/profile-schema
+    params: {}
+    response: { format: json }
+
+  setMemberProfileSchema:
+    description: >
+      Replace the site's member profile. fields = [{key, visibility, editable_by,
+      required}] in display order; every key must be an existing People custom field.
+      members_see_each_other false keeps every profile private (the default).
+      Needs members:write.
+    guidance:
+      use: "choose the fields members fill in on /members/profile"
+      warn: "Replaces the whole list. visibility 'public' is NOT the custom field's is_public flag (that one publishes leads data)."
+      telemetry_signal_default: "hot"
+    http: PUT /dashboard/members/profile-schema
+    params:
+      fields:                 { type: array,   required: true,  description: '[{key, visibility: public|members|staff, editable_by: member|admin|both, required: none|signup|always}]', items: { type: object } }
+      members_see_each_other: { type: boolean, required: false, description: 'Default false' }
+    response: { format: json }
+
+  # ───────────────────── COMMUNITY (comments · likes · chat) ────────────────────
+  # Moderation of what members write on the workspace's DEFAULT website (no
+  # X-Project-Id is sent; another site = @spideriq/mcp community_* or `spideriq
+  # community …`). Members write comments and messages themselves on the site; no
+  # method posts as a member. A row whose member_user_id is null belongs to an erased
+  # member ("Deleted account"). Reads need any members scope; settings need
+  # members:write; everything else members:moderate. See references/community.md.
+  listComments:
+    description: >
+      The comments members left on the site, newest first, any status, with how many
+      open reports each has. Filter by status, by target (target_type + target_id) or
+      by member. Pages by cursor.
+    guidance:
+      use: "review what members are saying, find a comment's id"
+      next: "hideComment / pinComment / deleteComment"
+      telemetry_signal_default: "warm"
+    http: GET /dashboard/community/comments
+    params:
+      status:         { type: string,  required: false, description: 'published | pending | hidden | deleted' }
+      target_type:    { type: string,  required: false, description: 'post | page | doc' }
+      target_id:      { type: string,  required: false, description: 'The post / page / doc UUID' }
+      member_user_id: { type: string,  required: false, description: "Only this member's comments" }
+      cursor:         { type: string,  required: false, description: 'next_cursor from the previous page' }
+      limit:          { type: integer, required: false, description: '1-200 (default 50)' }
+    response: { format: json }
+
+  hideComment:
+    description: Hide a comment from the site (reversible with unhideComment). Its replies stop showing with it.
+    guidance:
+      use: "take a comment down without losing it"
+      telemetry_signal_default: "hot"
+    http: POST /dashboard/community/comments/{comment_id}/hide
+    params:
+      comment_id: { type: string, required: true, description: 'Comment UUID' }
+    response: { format: json }
+
+  unhideComment:
+    description: Show a hidden comment on the site again.
+    guidance: { use: "undo hideComment", telemetry_signal_default: "hot" }
+    http: POST /dashboard/community/comments/{comment_id}/unhide
+    params:
+      comment_id: { type: string, required: true, description: 'Comment UUID' }
+    response: { format: json }
+
+  pinComment:
+    description: Pin a published top-level comment to the top of its thread.
+    guidance: { use: "keep a useful comment at the top", telemetry_signal_default: "hot" }
+    http: POST /dashboard/community/comments/{comment_id}/pin
+    params:
+      comment_id: { type: string, required: true, description: 'Comment UUID (top-level only)' }
+    response: { format: json }
+
+  unpinComment:
+    description: Unpin a comment.
+    guidance: { use: "undo pinComment", telemetry_signal_default: "hot" }
+    http: POST /dashboard/community/comments/{comment_id}/unpin
+    params:
+      comment_id: { type: string, required: true, description: 'Comment UUID' }
+    response: { format: json }
+
+  deleteComment:
+    description: >
+      Delete a comment. Two-phase: dry_run=true returns the comment, how many
+      replies go with it and a confirm_token; call again with confirm_token.
+    guidance:
+      use: "remove a comment for good"
+      warn: "Prefer hideComment when it may come back. Preview first."
+      telemetry_signal_default: "hot"
+    http: DELETE /dashboard/community/comments/{comment_id}
+    params:
+      comment_id:    { type: string,  required: true,  description: 'Comment UUID' }
+      dry_run:       { type: boolean, required: false, description: 'true -> preview + confirm_token' }
+      confirm_token: { type: string,  required: false, description: 'from the preview; sending it deletes (once)' }
+    response: { format: json }
+
+  listReports:
+    description: >
+      The report queue: comments members reported (state open = oldest first,
+      resolved, all). Each report carries the body as reported AND as it is now
+      (edited_since_report), the reason and the comment's author.
+    guidance:
+      use: "work through what members flagged"
+      next: "resolveReport"
+      telemetry_signal_default: "warm"
+    http: GET /dashboard/community/reports
+    params:
+      state:  { type: string,  required: false, description: 'open | resolved | all' }
+      cursor: { type: string,  required: false, description: 'next_cursor from the previous page' }
+      limit:  { type: integer, required: false, description: '1-200 (default 50)' }
+    response: { format: json }
+
+  resolveReport:
+    description: >
+      Close a report, and every other open report on the same comment, with one
+      outcome: dismissed (nothing changes), hidden or deleted (the comment changes
+      too), banned (records it — stop the member with banCommenting, a separate
+      two-phase call).
+    guidance:
+      use: "close a flagged comment's reports"
+      telemetry_signal_default: "hot"
+    http: POST /dashboard/community/reports/{report_id}/resolve
+    params:
+      report_id: { type: string, required: true, description: 'Report id from listReports' }
+      outcome:   { type: string, required: true, description: 'dismissed | hidden | deleted | banned' }
+    response: { format: json }
+
+  banCommenting:
+    description: >
+      Stop a member commenting and chatting on the site until a date (they keep
+      reading, liking and their login). Two-phase: dry_run=true, then confirm_token.
+      Calling again moves the date. until = ISO 8601, in the future, at most 10 years.
+    guidance:
+      use: "a time-out from comments and chat"
+      warn: "Preview first. To stop them using the site at all, use banMember."
+      telemetry_signal_default: "hot"
+    http: PUT /dashboard/community/bans/{member_user_id}
+    params:
+      member_user_id: { type: string,  required: true,  description: 'The login id (listMembers member_user_id)' }
+      until:          { type: string,  required: true,  description: 'e.g. 2026-12-31T00:00:00Z' }
+      reason:         { type: string,  required: false, description: 'Kept for moderators, max 500 characters' }
+      dry_run:        { type: boolean, required: false, description: 'true -> preview + confirm_token' }
+      confirm_token:  { type: string,  required: false, description: 'from the preview; sending it sets the ban (once)' }
+    response: { format: json }
+
+  unbanCommenting:
+    description: Let a member comment and chat on the site again (ends a banCommenting now).
+    guidance: { use: "end a comment ban early", telemetry_signal_default: "hot" }
+    http: DELETE /dashboard/community/bans/{member_user_id}
+    params:
+      member_user_id: { type: string, required: true, description: 'The login id' }
+    response: { format: json }
+
+  listCommentBans:
+    description: Members who may not comment on the site, and until when (active_only false = past bans too).
+    guidance: { use: "see who is on a comment time-out", telemetry_signal_default: "warm" }
+    http: GET /dashboard/community/bans
+    params:
+      active_only: { type: boolean, required: false, description: 'Default true' }
+      limit:       { type: integer, required: false, description: '1-500 (default 100)' }
+    response: { format: json }
+
+  listChatRooms:
+    description: >
+      The site's chat rooms: one for all members and one per member type
+      (visibility members or group:<type slug>). open false = the type is gone or
+      the room is archived; members no longer see it. Rooms make themselves.
+    guidance:
+      use: "find a room id before reading its messages"
+      next: "listChatMessages"
+      telemetry_signal_default: "warm"
+    http: GET /dashboard/community/rooms
+    params: {}
+    response: { format: json }
+
+  listChatMessages:
+    description: >
+      Chat messages on the site, newest first, any status. Filter by room, member or
+      status. Pages by cursor (a message id).
+    guidance:
+      use: "review a room's conversation, find a message id"
+      next: "hideChatMessage / deleteChatMessage"
+      telemetry_signal_default: "warm"
+    http: GET /dashboard/community/messages
+    params:
+      room_id:        { type: string,  required: false, description: 'Room UUID from listChatRooms' }
+      member_user_id: { type: string,  required: false, description: "Only this member's messages" }
+      status:         { type: string,  required: false, description: 'published | hidden | deleted' }
+      cursor:         { type: integer, required: false, description: 'next_cursor from the previous page (a message id)' }
+      limit:          { type: integer, required: false, description: '1-200 (default 50)' }
+    response: { format: json }
+
+  hideChatMessage:
+    description: Hide a chat message from members (reversible with unhideChatMessage).
+    guidance: { use: "take a message down without losing it", telemetry_signal_default: "hot" }
+    http: POST /dashboard/community/messages/{message_id}/hide
+    params:
+      message_id: { type: integer, required: true, description: 'Message id from listChatMessages' }
+    response: { format: json }
+
+  unhideChatMessage:
+    description: Show a hidden chat message to members again.
+    guidance: { use: "undo hideChatMessage", telemetry_signal_default: "hot" }
+    http: POST /dashboard/community/messages/{message_id}/unhide
+    params:
+      message_id: { type: integer, required: true, description: 'Message id' }
+    response: { format: json }
+
+  deleteChatMessage:
+    description: >
+      Delete a chat message for good. Two-phase: dry_run=true returns the message and
+      a confirm_token; call again with confirm_token.
+    guidance:
+      use: "remove a chat message for good"
+      warn: "Prefer hideChatMessage when it may come back. Preview first."
+      telemetry_signal_default: "hot"
+    http: DELETE /dashboard/community/messages/{message_id}
+    params:
+      message_id:    { type: integer, required: true,  description: 'Message id' }
+      dry_run:       { type: boolean, required: false, description: 'true -> preview + confirm_token' }
+      confirm_token: { type: string,  required: false, description: 'from the preview; sending it deletes (once)' }
+    response: { format: json }
+
+  getCommunitySettings:
+    description: Whether members may comment on the site, and who — every active member, or only some groups.
+    guidance: { use: "check whether comments are on before adding the block", telemetry_signal_default: "warm" }
+    http: GET /dashboard/community/settings
+    params: {}
+    response: { format: json }
+
+  setCommunitySettings:
+    description: >
+      Turn comments on or off, or let only some member groups comment
+      (who_may_comment groups + allowed_groups). Omitted fields stay. Needs
+      members:write.
+    guidance:
+      use: "switch comments on, or limit them to some groups"
+      telemetry_signal_default: "hot"
+    http: PUT /dashboard/community/settings
+    params:
+      comments_enabled: { type: boolean, required: false }
+      who_may_comment:  { type: string,  required: false, description: 'members | groups' }
+      allowed_groups:   { type: array,   required: false, description: 'Group slugs (with who_may_comment groups)', items: { type: string } }
+    response: { format: json }

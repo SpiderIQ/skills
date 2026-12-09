@@ -13,7 +13,7 @@ description: >
   five-lock tenant defense and the publish-vs-deploy split wrong. Per-tenant,
   PAT-scoped. NOT for sending email (use SpiderMail) or finding prospects (use
   spiderflows / lead-search).
-version: "0.60.0"
+version: "0.62.0"
 category: content
 ---
 
@@ -316,8 +316,8 @@ The user names ONE noun. That noun tells you which reference AND which package:
 | **booking, appointment, calendar** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/booking-model.md` |
 | **funnel, multi-step flow** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/funnels.md` |
 | **press, newsroom, media kit** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/press-newsroom.md` · `references/press-page-design.md` |
-| **site members, sign-in, ban, erase, member profile, "My profile"** | HTTP · CLI `spideriq members` · MCP: **kitchen sink only** | `references/members.md` |
-| **comments, likes, member chat rooms, reports, comment bans, who may comment** | HTTP · CLI `spideriq community` · MCP: **kitchen sink only** | `references/community.md` |
+| **site members, sign-in, ban, erase, member profile, "My profile"** | skill methods `listMembers` … `eraseMember` · HTTP · CLI `spideriq members` · MCP: **kitchen sink only** | `references/members.md` |
+| **comments, likes, member chat rooms, reports, comment bans, who may comment** | skill methods `listComments` … `setCommunitySettings` (default website) · HTTP · CLI `spideriq community` · MCP: **kitchen sink only** | `references/community.md` |
 | **course, online course, lessons, quiz, enroll learners** | HTTP · CLI `spideriq content courses` · MCP: **kitchen sink only** | `references/courses.md` |
 | agent, chatbot, AI assistant | `agent_flow` in default+ | `references/agent-embed.md` |
 | domain, DNS, go live | any universe | `references/content.md` |

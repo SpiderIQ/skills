@@ -130,6 +130,25 @@ listCollectionRecords collection=skills limit=50 fields=name,tagline,install_cmd
 
 ---
 
+## Reserved addresses — names a collection cannot take
+
+A collection's `slug` and `route_base` become the first segment of its record URLs
+(`/<route_base>/<record-slug>`). The site already answers some first segments itself, ahead
+of collections, so these names are refused with a **422** ("reserved namespace") at create
+and when you change `route_base`:
+
+`admin` · `api` · `blog` · `book` · `changelog` · `courses` · `dashboard` · `directory` ·
+`docs` · `f` · `l` · `lp` · `members` · `new` · `newsroom` · `press`
+
+**Also refused, per site:** the site's own directory prefix. If the site moved its directory
+to `/stores/…` (`directory_base`, `template_update_config`), no collection on that site can
+be `stores`, including while the move is waiting for its deploy. Other sites are not affected.
+
+Only exact names are refused: `books`, `members-area`, `directory-2` are fine. Pick another
+name when you hit one; nothing can override the refusal.
+
+---
+
 ## Gotchas
 
 - **Unknown fields are rejected, not ignored.** `data` is validated against `schema_json` —
