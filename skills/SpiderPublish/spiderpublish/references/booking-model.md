@@ -134,9 +134,46 @@ The database refuses two bookings (or holds) of the same thing at overlapping ti
 
 On a tenant site the widget calls `/api/v1/booking/*` on the site's own host (the renderer relays it). `GET …/slots` still answers for old pages; do not build on it.
 
+### Confirming the visitor's email (the email code)
+
+A flow with the email code on refuses a `submit` that does not carry `email_confirmation`: 403 `email_not_confirmed`. It is on for every flow made from now on and off for the flows that existed before it shipped, so their pages keep booking as they did. `GET …/render` says which (`email_code: true|false`).
+
+```
+POST /api/v1/booking/{flow_id}/email-code          {email, hold_id}   → 202 {sent, expires_in, resend_after, hold_expires_at}
+POST /api/v1/booking/{flow_id}/email-code/verify   {email, code}      → {confirmed, email_confirmation, expires_at}
+POST /api/v1/booking/{flow_id}/submit              {…, email_confirmation}
+```
+
+- The code is 6 digits and lasts 5 minutes. It is sent again only once the last one ran out. Every email gets the same answer, booked before or not.
+- A send needs a live hold and extends it to 10 minutes, never past 30 minutes from when the hold was made.
+- `email_confirmation` lasts 30 minutes and is good only for that email and that flow.
+- A refusal names itself twice: `error.error_code` (`code_wrong`) and `error.code` (`CODE_WRONG`).
+
+| Answer | Means |
+|---|---|
+| 429 `code_still_valid` | the last code still runs; `Retry-After` says how long |
+| 429 `too_many_codes` | 5 sends an hour for one email, 20 for one address |
+| 400 `code_wrong` | wrong code; `tries_left` says how many (5 in all) |
+| 400 `code_expired` | no code, it ran out, or the tries are used: send a new one |
+| 409 `hold_too_old` | the hold is near its 30-minute cap: pick the time again |
+| 409 `slot_expired` | the hold is gone |
+| 503 `email_code_unavailable` | the code cannot be checked right now; nothing is booked |
+
+**Switch it** per flow: `booking_flow_email_code({flow_id, on})` (MCP), `spideriq booking flows email-code <flow_id> on|off` (CLI), `GET|PATCH /api/v1/dashboard/booking/flows/{flow_id}/options`.
+
+**The widget** (`<spideriq-booking>` v0.5.0 and later) asks for the code by itself: the visitor fills every field on one page, gets the code, then confirms. A `submit` answer carries `can_sign_in: true` when that booker can now sign in to the website (code-confirmed, the website takes members); the done screen then says so. Pages pinned to an older bundle keep booking only on flows with the code off.
+
+**Events for the page around it** (v0.5.0): `spiderflow:step` `{flowId, index, total, fieldId}`, `spiderflow:complete` `{flowId, responseId}` (the booking id) and `spiderflow:error` `{flowId, message}`, as CustomEvents on `document`, the same as forms. On `/f/<id>` in a frame, the page's bridge posts `complete` and `error` to the parent (`apps/embed-loader/README.md` § postMessage protocol). No email, code or answer is ever in them.
+
+**Signed-in members** skip the code: on the website's own host, `GET /api/v1/content/members/booking-pass?flow_id=` returns their email and an `email_confirmation` for it.
+
+**Becoming a member.** On a website with member sign-in, a new booker who confirmed the code becomes a member: no password (they sign in later with an emailed code), no member group. Someone already on the member list, a banned one included, is left as they are. Off per website: `booking_site_customers({become_members: false})`, `spideriq booking customers-become-members off`, or `PATCH …/booking/settings {"customers": {"become_members": false}}`.
+
 ### Changing a booking
 
 - **Visitor**: the confirmation email and the success screen carry `/book/manage/<token>`: move it to a free time, or cancel. A link dies 24 h after the booking's start; `POST /manage/{token}/reschedule` answers with the `manage_url` of the new time, so switch to it.
+- **Member**: on a website with member sign-in, `GET /api/v1/content/members/my-bookings?scope=upcoming|past` lists the signed-in member's own bookings on that website; `POST …/my-bookings/{id}/reschedule` `{new_slot_start}` and `…/cancel` follow the manage link's rules (a request still waiting can only be cancelled). Another person's booking is a 404. On the website itself this is the page `/members/bookings` for a member who is not staff (coming bookings with Change time and Cancel, then past ones), and `/members/booked-by-me` for staff; the browser calls `{site}/api/members/my-bookings*` and `{site}/api/members/booking-pass` on the website's own host.
+- **Emails**: the confirmation, move and cancel emails carry the booking code (`BK-` + 8 letters of the booking id) and a calendar invite (`invite.ics`): one event per booking, updated on a move, cancelled on a cancel. Their Change time and Cancel buttons open the manage page; opening it changes nothing.
 - **Business**: `booking_reschedule` / `booking_cancel` with `booking_id` (any free time, inside the hours or not), `booking_complete`, `booking_no_show`. CLI `spideriq booking bookings reschedule|cancel|complete|no-show`. A move or cancel emails the visitor unless `notify: false`.
 
 ### Test bookings
@@ -160,7 +197,7 @@ A staff member is a **site member**, of a member type with `is_staff` on, whom t
 
 `booking_staff_update` changes only what is sent; a list replaces the old one. `booking_staff_remove` previews first (`confirm_token`), keeps the membership and the bookings, and adding the person again brings their hours back. CLI: `spideriq booking staff list|get|add|update|remove`. One person who works for several websites of the same workspace has one day: a booking on one closes that time on the others.
 
-On the website the person has `/members/bookings` (answer requests, see what is coming), `/members/hours` and `/members/services`. Staff pick their own services only when `staff.choose_own_services` is on in the booking settings (off by default).
+On the website the person has `/members/bookings` (answer requests, see what is coming), `/members/booked-by-me` (their own bookings as a customer), `/members/hours` and `/members/services`. Staff pick their own services only when `staff.choose_own_services` is on in the booking settings (off by default).
 
 **Public page.** `{site}/people/<member_link_id>` shows a staff member, with their services, to anyone only when BOTH are on: the business's **Public page** switch on their member type (`public_profile`, off by default) and the person's own **Show my public page** (`show_public_page`, on by default, on `/members/hours`). Only the person changes theirs; the business cannot. Either off = 404. `booking_staff_get` returns both (`public_pages_on`, `show_public_page`). A link that books someone: `/f/<flow_id>?service=<service_id>&staff=<staff_id>`.
 

@@ -59,9 +59,9 @@ Every call with its example and errors: `https://publish.spideriq.ai/docs/api-re
 - **A finding inside a ready-made part is a warn** that does not block publishing. A fail in your own section does.
 - **Speed.** `speed.*` fails block publishing unless the owner turned on publish-when-slow; make the page lighter
   first (smaller pictures, fewer scripted sections).
-- **A key made for one website** reaches that website's tools, settings (`GET`) and domains (list) only. Saving
-  settings, every domain write and `PUT …/publish-when-slow` need the publish key: the build key gets 403
-  `SITE_KEY_NEEDS_PUBLISH`. Change settings in `site.html` instead.
+- **A key made for one website** reaches that website's tools, settings and domains only. Its build key saves
+  settings and writes domains, live at once; settings in `site.html` wait for Publish. `PUT …/publish-when-slow`
+  needs the publish key: the build key gets 403 `SITE_KEY_NEEDS_PUBLISH`.
 - **Business facts** live once, in `<account>` in `site.html`; a footer whose phone or address differs is a warn.
 
 ## Gotchas
