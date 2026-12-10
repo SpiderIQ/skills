@@ -1,19 +1,19 @@
 ## spideriq-media-catalog
 
-Read-only discovery over the per-tenant SpiderMedia DAM catalog. 3 tool calls — list/filter, search, and read one asset.
+Find, describe and arrange a brand's SpiderMedia pictures. 13 tool calls — catalog reads, a srcset, and the gallery verbs.
 
 ### What this skill does
 
-- **Browse + filter** — `listAssets` returns assets newest-first; narrow by `kind` (image/video/doc), exact `folder`, `tags` (ALL must match), `status`, `storage_tier`. Paginate with `limit`/`offset`.
-- **Search** — `searchAssets`: `q` substring-matches the asset key/folder (case-insensitive), `tags` is ANY-overlap, `kind` narrows. (Note the deliberate AND-vs-ANY difference from `listAssets`.)
-- **Read one asset** — `getAsset(asset_id)` returns the full metadata row by catalog id: storage tier, key, bucket/peertube_uuid, mime, dimensions, duration, folder, tags, metadata, provenance, timestamps.
+- **Browse + search** — `listAssets` (filters: kind, folder, tags ALL, status, storage tier), `searchAssets` (name fragment, tags ANY), `getAsset` (one full row with tags, alt and data card).
+- **Resized copies** — `getAssetSrcset` builds a responsive srcset for an R2 image.
+- **Galleries** — create, fill, reorder (the whole list), caption, lock for members, set the cover, read keyed, and delete (soft; the assets stay).
 
 ### Typical workflows
 
-- **Find-before-create** — search the catalog for an existing hero image / product video before generating a new one.
-- **Content audit** — list every `kind=video status=ready` asset, or everything in a given folder.
-- **Pipeline confirmation** — after a scrape/upload, list newest assets to confirm what landed.
+- **Screens into a gallery** — upload app screenshots with the CLI manifest, then order and caption them as one gallery per flow.
+- **Find-before-create** — search for an existing hero image before generating a new one.
+- **Website gallery** — make a gallery public; the brand's site reads it keyless, members-only pictures locked.
 
 ### Auth + isolation
 
-Per-brand scoping is enforced server-side via the PAT — there is no flag to escape the active brand's catalog. Read-only: no upload/transform/delete. Asset ids are catalog UUIDs (not job ids, not `peertube_uuid`).
+Per-brand scoping is enforced server-side via the PAT — there is no flag to escape the active brand. Asset ids are catalog UUIDs (not job ids, not `peertube_uuid`).

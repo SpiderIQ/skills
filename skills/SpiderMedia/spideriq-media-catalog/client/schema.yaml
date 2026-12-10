@@ -1,28 +1,32 @@
 # spideriq-media-catalog — API surface + envelope contract (Initiative A)
-# ONE skill for the SpiderMedia per-tenant DAM catalog. Methods today are the
-# Phase 1.1 read API (assets list / get / search). Future media surfaces
-# (uploads, transforms, video) add methods + recipes here — never a sibling skill.
+# ONE skill for the SpiderMedia per-tenant DAM catalog and its galleries.
+# Methods: the catalog reads (list / get / search / srcset) and the gallery API
+# (/media/galleries). New media surfaces add methods here — never a sibling skill.
 #
 # Source of truth for Tier-3 opvsHUB generation. Regenerate the plugin with:
 #   opvs-skills generate --all --external --skills-dir ./skills --bundle ./output/bundle/index.ts
 #
 # Auth: SPIDERIQ_PAT (Bearer client_id:api_key:api_secret) per the SpiderCLI
 # convention — same env var spideriq-meta uses in this opvsHUB skill set.
-# base_url is the /media sub-tree; the catalog routes live under /catalog/*.
+# base_url is the /media sub-tree; catalog routes live under /catalog/*, gallery
+# routes under /galleries. Tags / alt / the data card are written through the
+# dashboard twin route, which this base_url cannot reach: SKILL.md routes that
+# job to the MCP tool catalog_update_asset and the CLI (media tag / set-data).
 
 name: spideriq-media-catalog
-version: "0.1.0"
+version: "0.3.0"
 description: >
-  Browse and search a tenant's SpiderMedia asset catalog (DAM) — the read-only
-  discovery layer over every image, video, and doc already ingested across
-  SeaweedFS, Cloudflare R2, and PeerTube. List assets newest-first with
-  kind/folder/tags/status/storage-tier filters, fetch one asset's full metadata
-  row by id, or substring-search keys/folders. Read-only: it reflects assets the
-  workers + content pipeline already produced (Phase 0 backfill + forward-sync) —
-  it does NOT upload, transform, or delete. Per-tenant, PAT-scoped. Agent-friendly
-  ?format=yaml|md on every call.
+  Find, describe and arrange a tenant's SpiderMedia pictures. Browse and search
+  the asset catalog (images, videos, docs across SeaweedFS, Cloudflare R2 and
+  PeerTube), get resized copies (srcset, r2 images), and make galleries: named,
+  ordered sets of catalog images with a cover, a caption and an open/members
+  lock per picture, private or public to the brand's websites. Create, fill,
+  reorder, caption, lock, cover, read and delete galleries. Per-tenant,
+  PAT-scoped. Agent-friendly ?format=yaml|md on every read.
 category: data-collection
 base_url: /api/v1/media
+upstream:
+  base_url: https://spideriq.ai/api/v1  # Option C direct (cut-over)
 auth:
   type: pat
   header: Authorization
@@ -46,19 +50,34 @@ triggers:
   - what media do I have
   - my images
   - my videos
+  - make a gallery
+  - photo gallery
+  - image gallery
+  - screenshot gallery
+  - reorder pictures
+  - gallery cover
+  - members only pictures
+  - responsive images
+  - srcset
 
 guidance:
   use: >
-    Discover what media a tenant already has — list/filter/search the SpiderMedia
-    asset catalog (images, videos, docs across SeaweedFS/R2/PeerTube) and read one
-    asset's full metadata row. Read-only discovery, not media creation.
+    Discover what media a tenant already has (list/filter/search the SpiderMedia
+    catalog, read one asset, get a srcset) and arrange it into galleries: named,
+    ordered sets of catalog images with a cover, captions and per-picture
+    open/members access, private or public to the brand's websites.
   not:
     - "spiderflows scrapeSite -> crawl a website (this reads the catalog, it does not produce media)"
-    - "the SpiderPublish content/media tools (@spideriq/mcp-publish) -> UPLOAD or manage media; the catalog is read-only discovery"
+    - "generate-media -> make a NEW image/video/voice; this skill finds and arranges stored media"
+    - "spideriq media upload-batch (CLI) -> upload a folder with tags, cards and gallery places; this skill has no upload method"
     - "idap_media -> proxy a single screenshot/photo URL out of normalized lead data (a different store; this is the DAM catalog)"
   intent_aliases: ["q", "query", "search_query"]
   pitfalls:
-    - "Read-only — there is no upload/delete/transform here; the catalog reflects assets already ingested."
+    - "No upload here: use the CLI (media upload / upload-batch) or the dashboard Library. Tags, alt and the data card are written by MCP catalog_update_asset or CLI media tag / set-data."
+    - "reorderGallery takes EVERY item id once; a partial list is a 422."
+    - "access: members locks ONE picture on websites; visibility: private hides the WHOLE gallery from websites. Your PAT reads both in full."
+    - "Websites read galleries through a 300 s edge cache: a change shows in getGallery at once and on the site within 5 minutes."
+    - "deleteGallery is soft: the assets stay in the catalog and the slug is freed."
     - "Scoped to the caller's tenant (norm_cli_<tenant>) via the PAT — it never returns another tenant's assets."
     - "Asset ids are catalog UUIDs, NOT job ids or PeerTube short-uuids (peertube_uuid is a separate field on the row)."
     - "listAssets tags = AND (an asset must carry ALL given tags); searchAssets tags = ANY (overlap). Same param name, different semantics."
@@ -123,4 +142,186 @@ methods:
       tags:  { type: array,   required: false, description: 'Match assets sharing ANY of these tags (overlap)' }
       limit: { type: integer, required: false, description: 'Page size 1-500 (default 50)' }
       format: { type: string, required: false, description: 'json (default) | yaml | md' }
+    response: { format: json }
+
+  getAssetSrcset:
+    description: >
+      Build a responsive srcset for one image: one resized copy per requested
+      width, cached in R2 after the first request. Only r2-tier images can be
+      resized; any other asset is a 422 unsupported_source.
+    guidance:
+      use: "a srcset / resized copies for an r2 image you will put on a page"
+      warn: "r2 images only (422 otherwise). At most 8 widths, each 1-4096."
+      telemetry_signal_default: "warm"
+    http: GET /catalog/assets/{asset_id}/derivative/srcset
+    params:
+      asset_id: { type: string,  required: true,  description: 'Catalog UUID of an r2 image' }
+      widths:   { type: string,  required: true,  description: 'Comma-separated widths, e.g. 400,800,1200 (<=8, each 1-4096)' }
+      fit:      { type: string,  required: false, description: 'cover (default) | contain | fill | crop16x9 | crop1x1 | crop4x3' }
+      fmt:      { type: string,  required: false, description: 'auto (default) | webp | avif | jpeg | png' }
+      q:        { type: integer, required: false, description: 'Encode quality 1-100 (default 82)' }
+      format:   { type: string,  required: false, description: 'json (default) | yaml | md' }
+    response: { format: json }
+
+  listGalleries:
+    description: >
+      List the tenant's galleries, most recently changed first. Optional q
+      (title/slug search) and visibility filter. total counts every match.
+    guidance:
+      use: "find a gallery by name or see which galleries exist"
+      next: "getGallery for one gallery's items in order"
+      telemetry_signal_default: "warm"
+    http: GET /galleries
+    params:
+      q:          { type: string,  required: false, description: 'Search title and slug (<=200 chars)' }
+      visibility: { type: string,  required: false, description: 'private | public' }
+      limit:      { type: integer, required: false, description: 'Page size 1-200 (default 50)' }
+      offset:     { type: integer, required: false, description: 'Pagination offset (default 0)' }
+      format:     { type: string,  required: false, description: 'json (default) | yaml | md' }
+    response: { format: json }
+
+  getGallery:
+    description: >
+      One gallery by id or slug, with its cover and its items in order. Each item
+      carries asset_id, position, caption, access, kind, mime_type, w/h, alt,
+      url, srcset (r2 images), tags and the asset's data card.
+    guidance:
+      use: "read a gallery's items in order (with url, caption, card)"
+      warn: "tags filters items to those carrying ALL the tags. A slug containing / may need the gallery id instead."
+      telemetry_signal_default: "warm"
+    http: GET /galleries/{gallery}
+    params:
+      gallery: { type: string, required: true,  description: 'Gallery id (UUID) or slug' }
+      tags:    { type: array,  required: false, description: 'Keep only items whose asset carries ALL these tags' }
+      format:  { type: string, required: false, description: 'json (default) | yaml | md' }
+    response: { format: json }
+
+  createGallery:
+    description: >
+      Create a gallery, optionally with its first items in order. Visibility
+      defaults to private. 409 when the slug is already taken in the workspace.
+    guidance:
+      use: "make a new gallery from catalog asset ids"
+      next: "addGalleryItems / reorderGallery / setGalleryItem / updateGallery(cover_asset_id)"
+      warn: "items take catalog asset ids. Make it public only when it should show on the brand's websites."
+      telemetry_signal_default: "warm"
+    http: POST /galleries
+    params:
+      title:       { type: string, required: true,  description: 'Gallery title (1-500 chars)' }
+      slug:        { type: string, required: false, description: "Readable id, unique per workspace: 'summer-2026' or 'screens/new-reservation'. Made from the title when left out." }
+      description: { type: string, required: false, description: 'Longer text (<=5000 chars)' }
+      visibility:  { type: string, required: false, description: 'private (default) | public — public = websites can read it keyless' }
+      project_id:  { type: string, required: false, description: 'Limit the gallery to one website project; leave out for every website' }
+      metadata:    { type: object, required: false, description: 'Free JSON object kept on the gallery' }
+      items:
+        type: array
+        required: false
+        description: First items, in order (<=500).
+        items:
+          type: object
+          properties:
+            asset_id: { type: string,  required: true,  description: 'Catalog asset id' }
+            position: { type: integer, required: false, description: '0-based place; appended when left out' }
+            caption:  { type: string,  required: false, description: "This gallery's caption for the picture" }
+            access:   { type: string,  required: false, description: 'open (default) | members — members = locked on websites' }
+    response: { format: json }
+
+  updateGallery:
+    description: >
+      Change a gallery's title, slug, description, visibility, project, metadata
+      or cover. Only the fields you send change. cover_asset_id must be one of
+      the gallery's items; send null to clear it. metadata REPLACES the whole
+      object.
+    guidance:
+      use: "rename, re-slug, make public/private, set or clear the cover"
+      warn: "metadata replaces, it does not merge. The cover must already be an item."
+      telemetry_signal_default: "warm"
+    http: PATCH /galleries/{gallery}
+    params:
+      gallery:        { type: string, required: true,  description: 'Gallery id (UUID) or slug' }
+      title:          { type: string, required: false, description: 'New title' }
+      slug:           { type: string, required: false, description: 'New slug (409 when taken)' }
+      description:    { type: string, required: false, description: 'New description' }
+      visibility:     { type: string, required: false, description: 'private | public' }
+      project_id:     { type: string, required: false, description: 'Website project id; null = every website' }
+      metadata:       { type: object, required: false, description: 'Replaces the whole metadata object' }
+      cover_asset_id: { type: string, required: false, description: 'An item asset id to use as the cover; null clears it' }
+    response: { format: json }
+
+  addGalleryItems:
+    description: >
+      Add catalog assets to a gallery. An asset already in the gallery is
+      skipped, not an error. Returns the whole gallery.
+    guidance:
+      use: "put more pictures into a gallery"
+      telemetry_signal_default: "warm"
+    http: POST /galleries/{gallery}/items
+    params:
+      gallery: { type: string, required: true, description: 'Gallery id (UUID) or slug' }
+      items:
+        type: array
+        required: true
+        description: Items to add (1-500).
+        items:
+          type: object
+          properties:
+            asset_id: { type: string,  required: true,  description: 'Catalog asset id' }
+            position: { type: integer, required: false, description: '0-based place; appended when left out' }
+            caption:  { type: string,  required: false, description: 'Caption in this gallery' }
+            access:   { type: string,  required: false, description: 'open (default) | members' }
+    response: { format: json }
+
+  removeGalleryItems:
+    description: >
+      Take assets out of a gallery. They stay in the catalog. Unknown ids are
+      ignored. Returns the whole gallery.
+    guidance:
+      use: "take pictures out of a gallery (the assets are not deleted)"
+      telemetry_signal_default: "warm"
+    http: POST /galleries/{gallery}/items/remove
+    params:
+      gallery:   { type: string, required: true, description: 'Gallery id (UUID) or slug' }
+      asset_ids: { type: array,  required: true, description: 'Asset ids to remove (1-1000)' }
+    response: { format: json }
+
+  reorderGallery:
+    description: >
+      Set the gallery's order. Send EVERY item's asset id, each once, in the new
+      order. A partial or padded list is a 422 naming the count it wanted.
+    guidance:
+      use: "put the pictures in a new order"
+      warn: "the full list, every item once. Read getGallery first to get every id."
+      telemetry_signal_default: "warm"
+    http: PUT /galleries/{gallery}/order
+    params:
+      gallery:   { type: string, required: true, description: 'Gallery id (UUID) or slug' }
+      asset_ids: { type: array,  required: true, description: 'Every item asset id, in the new order' }
+    response: { format: json }
+
+  setGalleryItem:
+    description: >
+      Set one item's caption and/or access in this gallery. access members locks
+      the picture on websites (no url, no card is sent); open shows it.
+    guidance:
+      use: "caption a picture, or lock/unlock it for members"
+      telemetry_signal_default: "warm"
+    http: PATCH /galleries/{gallery}/items/{asset_id}
+    params:
+      gallery:  { type: string, required: true,  description: 'Gallery id (UUID) or slug' }
+      asset_id: { type: string, required: true,  description: 'The item asset id' }
+      caption:  { type: string, required: false, description: 'New caption (<=2000 chars)' }
+      access:   { type: string, required: false, description: 'open | members' }
+    response: { format: json }
+
+  deleteGallery:
+    description: >
+      Soft-delete a gallery. Its assets stay in the catalog and the slug becomes
+      free. Answers 204 with no body.
+    guidance:
+      use: "delete a gallery the user named, after confirming which one"
+      warn: "confirm the gallery with the user first (getGallery). The assets are kept."
+      telemetry_signal_default: "warm"
+    http: DELETE /galleries/{gallery}
+    params:
+      gallery: { type: string, required: true, description: 'Gallery id (UUID) or slug' }
     response: { format: json }

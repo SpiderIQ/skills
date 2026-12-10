@@ -1,96 +1,128 @@
 ---
 name: spideriq-media-catalog
 description: >
-  Browse and search a tenant's SpiderMedia asset catalog (DAM) — the read-only
-  discovery layer over every image, video, and doc already ingested across
-  SeaweedFS, Cloudflare R2, and PeerTube. List assets newest-first with
-  kind/folder/tags/status/storage-tier filters, fetch one asset's full metadata
-  row by id, or substring-search keys and folders. Use it to answer "what media
-  do I have?", "find my videos / images", "list assets in this folder", "search
-  the media library". Read-only: it reflects assets the workers and content
-  pipeline already produced — it does not upload, transform, or delete media.
-  For uploading/managing media use the SpiderPublish content tools; for a single
-  lead screenshot/photo URL use idap_media.
-version: "0.1.0"
+  Find, describe and arrange a brand's SpiderMedia pictures. Browse and search
+  the asset catalog (images, videos, docs across SeaweedFS, Cloudflare R2 and
+  PeerTube), then make GALLERIES: named, ordered sets of catalog images with a
+  cover, a caption per picture and an open/members lock per picture. Create,
+  fill, reorder, caption, lock, cover and delete galleries; read one keyed (every
+  item) or keyless from a website (members pictures locked). Teaches tags and the
+  per-image data card, resized copies (srcset, r2 images only), the bulk upload
+  of a folder with a YAML manifest, and the 300-second website cache. Use it for
+  "make a gallery", "put these screenshots in order", "what media do I have",
+  "find my images", "tag these pictures", "upload this folder with its data".
+  Per-tenant, PAT-scoped. Not for generating new images (generate-media) or for
+  page layout (spiderpublish).
+version: "0.3.0"
 category: data-collection
 ---
 
 # spideriq-media-catalog
 
-The read-only discovery layer over SpiderMedia — a tenant's **DAM catalog** of
-every asset already ingested, across three storage tiers.
+A brand's SpiderMedia pictures: the **catalog** (every asset already stored) and
+the **galleries** made from it.
 
 ```
-  ┌─────────── SpiderMedia per-tenant catalog (norm_cli_<tenant>.media_assets) ───────────┐
-  │  images · videos · docs        storage_tier: seaweedfs | r2 | peertube                │
-  └──────────────────────────────────────────────────────────────────────────────────────┘
-        listAssets ─────────────▶ page newest-first, filter kind/folder/tags(ALL)/status/tier
-        searchAssets ───────────▶ q substring on key/folder + kind + tags(ANY)
-        getAsset(id) ───────────▶ one asset's full metadata row
+  catalog (media_assets)                       galleries (named, ordered sets)
+  ┌───────────────────────────┐   add ids     ┌──────────────────────────────────┐
+  │ image · video · doc       │ ────────────▶ │ slug  screens/new-reservation    │
+  │ tags[]  metadata.alt      │               │ cover ★   visibility private|public│
+  │ metadata.card {...}       │               │ 1. A  caption  open               │
+  │ r2 → srcset (resized)     │               │ 2. B  caption  members 🔒          │
+  └───────────────────────────┘               └──────────────────────────────────┘
+        ▲ upload / upload-batch                     │ keyed read: every item
+        │ (CLI, dashboard)                          │ keyless read (website): members = locked,
+                                                    │ no url, no card · cached 300 s
 ```
 
-This skill is **read-only**. It does not create, upload, transform, or delete
-media — it tells you what is already there.
+One asset can sit in many galleries. Removing it from a gallery, or deleting the
+gallery, never deletes the asset.
 
 ## Approach
 
-1. **Explore** — `listAssets` to page the catalog newest-first. Narrow with
-   `kind` (image/video/doc), `folder`, `tags` (ALL must match), `status`, or
-   `storage_tier`.
-2. **Find** — `searchAssets` when you have a name fragment: `q` substring-matches
-   the key/folder; `tags` here is ANY-overlap; `kind` narrows.
-3. **Read** — `getAsset(asset_id)` for one asset's full row once you have its
-   catalog id.
+1. **Find the pictures** — `listAssets` (page + filter) or `searchAssets`
+   (name fragment, any tag). Note each asset's catalog `id`.
+2. **Make the gallery** — `createGallery` with a title, an optional readable
+   `slug` (`summer-2026`, `screens/new-reservation`) and, optionally, its first
+   `items` in order. Default visibility is `private`.
+3. **Fill and arrange** — `addGalleryItems` (an asset already there is skipped),
+   `reorderGallery` (send EVERY item once), `setGalleryItem` (caption, access),
+   `updateGallery` with `cover_asset_id` (the cover must be an item).
+4. **Read it back** — `getGallery` returns the items in order, each with url,
+   size, alt, tags and the asset's data card.
+5. **Show it on a website** — set `visibility: public`; the site reads it keyless
+   (see `references/galleries.md`). The website gallery block is **coming in a
+   later SpiderPublish update**; until then a site reads the keyless JSON.
 
-Add `?format=yaml` (or `md`) to any call — `SPIDERIQ_FORMAT=yaml` makes it the
-default — for 40–76% fewer tokens.
+Add `format=yaml` (or `md`) to any read for 40–76% fewer tokens.
 
 ## Rules (Non-Negotiable)
 
-- **TENANT-SCOPED:** every call is scoped to the caller's tenant via the PAT. It
-  never returns another tenant's assets — do not try to pass a tenant/client id.
-- **READ-ONLY:** there is no write surface here. To upload or manage media, route
-  to the SpiderPublish content tools, not this skill.
-- **IDS ARE CATALOG UUIDs:** `getAsset` takes the catalog `id` field — NOT a job
-  id and NOT the `peertube_uuid` (which is a separate column on the row). Passing
-  the wrong id 404s.
+- **TENANT-SCOPED:** every call is scoped to the caller's workspace by the PAT.
+  Never pass a tenant or client id.
+- **IDS ARE CATALOG UUIDs:** gallery items take the catalog asset `id`, not a job
+  id, not a storage key, not a `peertube_uuid`.
+- **REORDER IS THE WHOLE LIST:** `reorderGallery` takes every item's id, each
+  once. A partial or padded list is a **422** that names the count it wanted.
+- **A GALLERY WITH A SLASHED SLUG:** use its `id` (UUID) in the `{gallery}`
+  path when your HTTP client would encode the `/`. Slugs are unique per
+  workspace; a taken slug is a **409**.
+- **DELETE IS SOFT AND FREES THE SLUG:** the assets stay. MCP `gallery_delete`
+  previews unless `confirm: true`; preview first, then confirm.
+- **MEMBERS ≠ PRIVATE:** `access: members` locks one picture on websites (no
+  address, no card is sent). `visibility: private` hides the whole gallery from
+  websites. Both are still fully readable with your PAT.
+- **WEBSITES LAG 300 s:** a keyless read is cached at the edge for 5 minutes.
+  A change you just made is right in `getGallery` at once and on the site
+  within 300 s. Do not "fix" it twice.
 
 ## Decision tree — pick a method
 
 | The user wants to… | Call | Read |
 |---|---|---|
 | See what media exists / page the library | `listAssets` | `references/browse-and-filter.md` |
-| Narrow to a kind / folder / status / tier | `listAssets` (filters) | `references/browse-and-filter.md` |
 | Find an asset by name fragment or any tag | `searchAssets` | `references/search.md` |
-| Read one asset's full metadata | `getAsset` | `references/browse-and-filter.md` |
+| Read one asset's full row (tags, card, alt) | `getAsset` | `references/browse-and-filter.md` |
+| A resized copy / a `srcset` for an image | `getAssetSrcset` | `references/cards-tags-and-resize.md` |
+| List or find galleries | `listGalleries` | `references/galleries.md` |
+| Make a gallery (with first items) | `createGallery` | `references/galleries.md` |
+| Read a gallery's items in order | `getGallery` | `references/galleries.md` |
+| Rename, re-slug, publish, set the cover | `updateGallery` | `references/galleries.md` |
+| Add / remove pictures | `addGalleryItems` / `removeGalleryItems` | `references/galleries.md` |
+| Put the pictures in a new order | `reorderGallery` | `references/galleries.md` |
+| Caption or lock one picture | `setGalleryItem` | `references/galleries.md` |
+| Delete a gallery | `deleteGallery` | `references/galleries.md` |
+| Tag a picture, set its alt or data card | MCP `catalog_update_asset` · CLI `media tag` / `media set-data` | `references/cards-tags-and-resize.md` |
+| Upload a folder with its tags, cards, galleries | CLI `spideriq media upload-batch` | `references/bulk-upload.md` |
 
 ## Filter semantics (the one thing that bites)
 
-`listAssets tags` = **AND** (an asset must carry *every* tag).
-`searchAssets tags` = **ANY** (overlap — *any one* tag matches).
-Same param name, opposite logic. `searchAssets q` matches the **key/folder
-substring only** — not metadata, not tags. See `references/search.md`.
+`listAssets tags` = **AND** (every tag). `searchAssets tags` = **ANY**.
+`getGallery tags` = **AND** (keep items whose asset carries every tag).
+`searchAssets q` matches the key/folder substring only.
 
-## Asset row shape (what every method returns per asset)
+## The other doors (same API, same rules)
 
-`id` (catalog UUID) · `kind` (image|video|doc) · `status`
-(pending|processing|ready|failed) · `storage_tier` (seaweedfs|r2|peertube) ·
-`key` · `bucket?` · `peertube_uuid?` · `mime_type?` · `size_bytes?` ·
-`width?` · `height?` · `duration_s?` · `folder?` · `tags[]` · `metadata{}` ·
-`source_worker?` · `created_by?` · `created_at` · `updated_at`.
+| Door | Galleries | Tags / card | Bulk upload |
+|---|---|---|---|
+| MCP (`@spideriq/mcp`, `@spideriq/mcp-media`) | `gallery_list/get/create/update/add_items/remove_items/reorder/set_item/delete` | `catalog_update_asset` | — |
+| CLI (`@spideriq/cli`) | `spideriq media gallery create\|get\|list\|update\|add\|remove\|reorder\|set-item\|delete` | `media tag`, `media set-data --card-file` | `media upload-batch <manifest.yaml>` |
+| Dashboard | Media → Galleries tab | Media → Library | Media → Library upload |
 
 ## References (loaded on demand)
 
-- `references/browse-and-filter.md` — **Always read** before listing/reading: filters, pagination, the asset row, the three storage tiers.
+- `references/galleries.md` — **Always read** before a gallery write: every verb, the keyed and keyless reads, members vs private, the 300 s cache.
+- `references/cards-tags-and-resize.md` — tags, alt, the `metadata.card` data card (merge vs replace), srcset on r2 images.
+- `references/bulk-upload.md` — the YAML manifest, how a second run uploads nothing, dry run.
+- `references/browse-and-filter.md` — filters, pagination, the asset row, the three storage tiers.
 - `references/search.md` — search vs list, AND-vs-ANY tags, what `q` matches.
 
 ## Learnings (starting points — verify against current behaviour)
 
-- `learnings/2026-06-06-read-only-catalog/` — why the catalog is read-only and what "empty" means.
+- `learnings/2026-06-06-read-only-catalog/` — what "empty" means for a catalog read (the catalog itself is no longer read-only: galleries and cards write).
 
 ## See also
 
-- **SpiderPublish content tools** (`@spideriq/mcp-publish`) — to UPLOAD / manage media (this skill only reads).
-- **spiderflows** — to PRODUCE media via scrapes/crawls (this skill reads the result).
-- **idap_media** — to proxy a single screenshot/photo URL out of normalized lead data (a different store).
-- Token economy: `?format=yaml|md` on every GET, or `SPIDERIQ_FORMAT=yaml`.
+- **generate-media** — make a NEW image/video/voice; this skill arranges what is stored.
+- **spiderpublish** — pages, blocks and deploys; the gallery block arrives there.
+- **idap_media** — one screenshot URL out of normalized lead data (a different store).
