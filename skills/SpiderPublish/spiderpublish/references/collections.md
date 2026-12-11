@@ -65,8 +65,10 @@ not one-off pages, but a repeatable typed list.
    keyed by field name 422s with `fields  Input should be a valid list`; a list whose
    items omit `id` 422s with `fields.0.id  Field required`). Valid `type` values are
    exactly: `text` · `number` · `bool` · `select` · `date` · `richtext` · `media` ·
-   `relationship` · `blocks` — there is **no** `string` or `image` (use `text` / `media`).
-   Optional per-field keys: `label`, `options` (for `select`).
+   `relationship` · `blocks` · `gallery` — there is **no** `string` or `image` (use `text` / `media`).
+   Optional per-field keys: `label`, `options` (for `select`). A `gallery` value is one
+   SpiderMedia gallery id or slug (stored as its id; 422 if it is not in this project); a
+   read adds `_includes.<field>`, drawn with `{% gallery_layout items: record._includes.<field> %}`.
 2. **Bulk-fill the records** (1–100 in ONE transaction — any bad record rejects the whole
    batch; enforces `max_records` for the batch size):
    ```
