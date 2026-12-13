@@ -1,4 +1,4 @@
-# A builder website as a folder — the tools over HTTP
+# A builder website as a folder — the `site_*` tools (MCP) and HTTP
 
 > **For an agent that builds a website through the site-builder tools** (a partner's agent such as OPVS's, or
 > any agent with a `site:build` key). The same folder on disk is `spideriq site` (`local-development.md`).
@@ -27,21 +27,51 @@
 
 Never write Liquid (`{{`, `{%`) in a section: it is refused. Colours come from `var(--primary)` and friends, never a hex.
 
+## The tools
+
+With the SpiderIQ MCP, each step is one `site_*` tool: they are in `@spideriq/mcp` (not in
+`@spideriq/mcp-publish`, which answers a `site_*` call with that hint). Every
+answer starts with `headline`, which names the folder version; a refusal comes back as data: `refused`,
+`status`, `message` (the server's words), `findings` (each with its `fix`), and `stale_paths` for a stale write.
+The key: `workspace` names a saved login, else `SPIDERIQ_TOKEN` (one website's key), else the saved login.
+
+| Step | MCP tool | HTTP (under `…/site-builder`) | CLI |
+|---|---|---|---|
+| your sites | `site_list_sites` | `GET /sites` | `site list` |
+| a new site | `site_create(label, niche?, starter?)` | `POST /sites` | `site new` |
+| list | `site_list(label)` | `GET /sites/{label}` | `site list <label>` |
+| read | `site_read(label, path, version?)` | `GET …/files/{path}` | `site pull` |
+| write | `site_write(label, base_version, files, note)` | `POST …/files` | `site push` |
+| write one file | `site_write_file(label, path, base_version, content…)` | `PUT …/files/{path}` | `site push` |
+| edit | `site_edit(label, path, old_text, new_text, base_version)` | `POST …/edit` | (edit the file, push) |
+| check | `site_check(label)` | `POST …/check` | `site check` |
+| preview | `site_preview(label, version?, path?)` | `POST …/preview` | `site preview` |
+| history, diff | `site_history`, `site_diff(label, from, to?)` | `GET …/history`, `GET …/diff` | `site history`, `site diff` |
+| publish, undo | `site_publish(label, version?)` | `POST …/publish` | `site publish`, `site undo --to` |
+| starters | `site_starters(slug? vendor? niche? mine?)`, `site_submit_starter` | `GET /starters`, `POST …/starter` | `site starters`, `site submit-starter` |
+| publish when slow | `site_publish_when_slow(label, value?)` | `GET/PUT …/publish-when-slow` | `site publish-when-slow` |
+| live settings | `site_settings(label, changes?)` | `GET/PATCH /content/settings` | `site settings` |
+| addresses | `site_domains(label, action?, domain?)` | `/content/domains…` | `site domains` |
+
 ## Steps
 
-Base: `https://spideriq.ai/api/v1/dashboard/content/site-builder/sites/{label}`, `Authorization: Bearer <key>`,
+Base for HTTP: `https://spideriq.ai/api/v1/dashboard/content/site-builder/sites/{label}`, `Authorization: Bearer <key>`,
 no `X-Project-Id` with a key made for one website.
 
-1. **list** — `GET /{label}`: the files, `folder_version`, `published_version`, `last_check`.
-2. **read** — `GET /{label}/files/{path}`. Read `AGENTS.md`, `PARTS.md`, then the file you change.
-3. **write** — `POST /{label}/files` `{base_version, files: [{path, content}], note}`: 1–50 files, ONE version.
-   Pictures: `{path: "media/x.jpg", from_url}` or `content_base64`. Small change: **edit** `POST /{label}/edit`
-   `{path, old_text, new_text, base_version}` (`old_text` must appear exactly once).
-4. **check** — `POST /{label}/check`: one report (`pass | warn | fail | error`), a picture per page, every
-   finding with `file`, `line`, `fix`. Apply each `fix` word for word, write, check again.
-5. **preview** — `POST /{label}/preview`: a link for 15 minutes. Give it to the person.
-6. **Stop.** Only the person publishes (`POST /{label}/publish`, key `site:publish`). Undo = publish an older
-   version. Never ask for, store or use a publish key yourself.
+1. **list** — `site_list` / `GET /{label}`: the files, `folder_version`, `published_version`, `last_check`.
+2. **read** — `site_read` / `GET /{label}/files/{path}`. Read `AGENTS.md`, `PARTS.md`, then the file you change.
+   Keep the `folder_version` it answers: it is your `base_version`.
+3. **write** — `site_write` / `POST /{label}/files` `{base_version, files: [{path, content}], note}`: 1–50 files,
+   ONE version. Pictures: `{path: "media/x.jpg", from_url}` or `content_base64`. Small change: **edit**
+   `site_edit` / `POST /{label}/edit` `{path, old_text, new_text, base_version}` (`old_text` must appear exactly once).
+4. **check** — `site_check` / `POST /{label}/check`: one report (`pass | warn | fail | error`), a picture per page,
+   every finding with `file`, `line`, `fix`. Apply each `fix` word for word, write, check again. Always check
+   before anyone publishes: publish refuses a version whose last check was not `pass` or `warn`.
+5. **preview** — `site_preview` / `POST /{label}/preview`: a link for 15 minutes. Give it to the person.
+6. **Stop.** Only the person publishes (`site_publish` / `POST /{label}/publish`, key `site:publish`). A build key
+   is refused with 403 and the server's words: pass them on, do not retry. **Undo = publish an older version**
+   (`site_history` lists them; `site_publish(version=<n>)`). Never ask for, store or use a publish key yourself;
+   an agent the person gave one publishes only the version the person said yes to.
 
 Every call with its example and errors: `https://publish.spideriq.ai/docs/api-reference/site-builder`.
 
@@ -52,15 +82,17 @@ Every call with its example and errors: `https://publish.spideriq.ai/docs/api-re
 - **`site.html` is a draft.** Its settings go live at publish, only the fields that differ from the last
   published `site.html`. A field the owner changed in the dashboard, and the draft also changed, keeps the
   draft's value: `folder.settings_conflict` (warn) names it. Tell the person.
-- **Stale is per file.** 409 `folder.stale_version` names `stale_paths`: read those again, apply your change to
-  the new text, write with the new `base_version`. Your other files were not the problem.
+- **Stale is per file.** 409 `folder.stale_version` names `stale_paths` (the tools add `next`): read those
+  again, apply your change to the new text, write with the new `base_version`. Your other files were not the
+  problem. Two agents writing different files from one base both succeed.
 - **Outside changes become versions.** A change made in the dashboard shows up as a version authored
   `outside: settings|pages|sections`; read before you write.
 - **A finding inside a ready-made part is a warn** that does not block publishing. A fail in your own section does.
 - **Speed.** `speed.*` fails block publishing unless the owner turned on publish-when-slow; make the page lighter
   first (smaller pictures, fewer scripted sections).
 - **A key made for one website** reaches that website's tools, settings and domains only. Its build key saves
-  settings and writes domains, live at once; settings in `site.html` wait for Publish. `PUT …/publish-when-slow`
+  settings and writes domains, live at once (`site_settings`, `site_domains`: they name the site's own project
+  from its label); settings in `site.html` wait for Publish. `PUT …/publish-when-slow`
   needs the publish key: the build key gets 403 `SITE_KEY_NEEDS_PUBLISH`.
 - **Business facts** live once, in `<account>` in `site.html`; a footer whose phone or address differs is a warn.
 

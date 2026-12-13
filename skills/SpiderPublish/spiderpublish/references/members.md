@@ -84,6 +84,31 @@ Each member row carries `last_sign_in_at`, `last_device_family` (`iPhone`, `Andr
 `Mac`, `Windows`, … `Other`) and `last_country` (two letters, or null). That is all: no IP
 address, user agent string or token is ever stored on the member row or returned by these routes.
 
+## Phone app sign-in
+
+A site's own phone app (built by OPVS) signs a member in on the **site's own sign-in page**, with
+every way that page already offers (password, sign-in link, code, provider). Turn it on by listing
+the app; an empty list turns it off.
+
+```
+spideriq members phone-apps set gusto=com.gusto.app --project <project_id>
+spideriq members phone-apps get --project <project_id>
+# HTTP: GET|PUT /api/v1/crm/site-users/{project_id}/phone-apps  {apps:[{scheme, bundle_id}]}  (members:write to change)
+```
+
+| URL the app is given | Is |
+|---|---|
+| `memberSignInUrl` = `https://<site>/api/auth/app/sign-in` | the page the app opens with `code_challenge` (S256), `code_challenge_method=S256`, `redirect_uri=<scheme>://member-sign-in`; it sends a one-time code (60 s, single use) back to that app only |
+| `membersUrl` = `https://spideriq.ai/api/v1/content/members/app` | one URL for every site: `POST /sign-in/complete` `{code, code_verifier}` → `{access_token, refresh_token, expires_in, website_id, member_id}`; `POST /token/refresh` `{refresh_token}`; `GET /members/me` (Bearer) → `{website_id, member_id}` |
+
+- The access token is the site's member JWT (`Authorization: Bearer` works on every member route);
+  `expires_in` is the site's idle session length (15 minutes at most). `website_id` is the site's
+  project id, `member_id` the login id.
+- Refresh tokens are used once. Presenting a used one again ends that whole sign-in. A ban, a deleted
+  login, removal from the site or the site's absolute session length end it too.
+- A redirect that is not exactly `<listed scheme>://member-sign-in`, a missing challenge or `plain` is
+  refused on the page; nothing is ever sent to an unlisted app.
+
 ## Refusals
 
 | Status · code | Means | Do |
