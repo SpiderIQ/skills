@@ -3,7 +3,7 @@
 # Regenerate plugin with: opvs-skills generate scrape-google-maps
 
 name: scrape-google-maps
-version: "1.0.0"
+version: "1.1.0"
 description: >
   Search Google Maps for businesses and places, extract detailed
   business data including contact info, reviews, and locations.
@@ -33,8 +33,10 @@ methods:
   submitJob:
     description: >
       Submit a Google Maps search job. Searches for businesses
-      matching the query and returns up to max_results entries
-      with name, address, phone, website, ratings, and more.
+      matching the query -- by text, or around a point when
+      latitude + longitude are sent -- and returns up to
+      max_results entries under data.businesses[] with name,
+      address, phone, website, ratings, and more.
     http: POST /jobs/spiderMaps/submit
     params:
       payload:
@@ -50,7 +52,47 @@ methods:
             type: integer
             required: false
             default: 20
-            description: Maximum number of results to return
+            description: Maximum number of results to return (1-100)
+          lang:
+            type: string
+            required: false
+            default: en
+            description: Language code for the results (e.g. "en", "de")
+          country:
+            type: string
+            required: false
+            description: Country name or ISO code (e.g. "Germany", "PT"), appended to the search query
+          extract_reviews:
+            type: boolean
+            required: false
+            default: false
+            description: Also extract review text (slower)
+          extract_photos:
+            type: boolean
+            required: false
+            default: false
+            description: Also extract photo URLs (slower)
+          latitude:
+            type: number
+            required: false
+            description: >
+              Centre of the search (-90 to 90). Send together with
+              longitude, never with url. With coordinates, put only the
+              keyword in search_query (e.g. "dentist").
+          longitude:
+            type: number
+            required: false
+            description: Centre of the search (-180 to 180). Send together with latitude.
+          zoom:
+            type: integer
+            required: false
+            default: 14
+            description: Map zoom 1-21 for a coordinate search; ignored without coordinates
+          maps_source:
+            type: string
+            required: false
+            default: maps
+            description: '"maps" (our browser fleet) or "outscraper" (ignores zoom)'
     response:
       format: json
 

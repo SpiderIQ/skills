@@ -1,8 +1,8 @@
 ---
 name: scrape-google-maps
-version: 1.0.0
+version: 1.1.0
 client: scrape-google-maps
-client_version: "1.0.0"
+client_version: "1.1.0"
 description: Search Google Maps for businesses and enrich results via SpiderIQ async jobs.
 category: data-collection
 triggers:
@@ -36,17 +36,33 @@ Use **scrape-google-maps** when the user needs local business data tied to a geo
 
 | Type | What It Does |
 |------|--------------|
-| `spiderMaps` | Searches Google Maps by query + location and returns business listings with name, address, phone, website, rating, reviews, and category |
+| `spiderMaps` | Searches Google Maps by text (`"dentist in Austin TX"`) or around a point (`latitude` + `longitude` + `zoom`) and returns business listings with name, address, phone, website, rating, reviews, and category |
 | `spiderMapsEnrich` | Takes a Google Maps `place_id` from a previous search and returns extended details including hours, review text, photos, and owner responses |
 
 ## Expected Processing Times
 
-- **spiderMaps:** 30-120 seconds depending on `max_results` (default 20)
+- **spiderMaps:** minutes, not seconds -- each business is visited one by one, roughly 45-50 seconds per business, so `max_results: 20` takes about 15 minutes
 - **spiderMapsEnrich:** 10-30 seconds per place
 
 ## What Results Contain
 
-**spiderMaps** returns a list of businesses, each with: name, full address, phone number, website URL, Google rating (1-5), review count, business category, and Google Maps place_id.
+**spiderMaps** results sit under `data.businesses[]` (with `data.query`, `data.results_count` and `data.metadata` beside it). Each business has: name, address, city, region, postal_code, country, phone (plus `phone_e164`, `phone_type`, `phone_valid`), website, rating, reviews_count, categories, coordinates, link, business_status, working_hours, image_url, and the Google Maps place_id.
+
+## Search Modes
+
+`POST /jobs/spiderMaps/submit` takes everything inside a `payload` object:
+
+| Field | Meaning |
+|------|---------|
+| `search_query` (required) | Text search, e.g. `"dentist in Austin TX"`. With coordinates, send only the keyword (`"dentist"`) |
+| `max_results` | 1-100, default 20 |
+| `lang`, `country` | Results language (default `en`); country name or ISO code, appended to the query |
+| `extract_reviews`, `extract_photos` | Pull review text / photos too (slower) |
+| `latitude` + `longitude` | Search around this point. Send both or neither; not with `url`. Results far from the point are dropped |
+| `zoom` | 1-21, default 14; only used with coordinates |
+| `maps_source` | `maps` (default) or `outscraper` (Outscraper ignores `zoom`) |
+
+The same query at a different point is a new job; the same query at the same point within 24 hours returns the earlier job (`from_cache: true`). `test: true` is only a label -- it still runs on the production fleet.
 
 **spiderMapsEnrich** returns deep details for a single business: everything from the search result plus opening hours, recent reviews with text, photo URLs, and owner response history.
 
@@ -54,6 +70,8 @@ Use **scrape-google-maps** when the user needs local business data tied to a geo
 
 - Do NOT submit more than 3 Maps jobs at once -- they are resource-intensive and will queue behind each other
 - Do NOT set `max_results` above 50 unless the user explicitly needs that many -- it dramatically increases processing time
+- Do NOT put the place name in `search_query` when you send coordinates -- the point already says where
+- Do NOT send `fuzziq_*`, `store_images` or `validate_phones` -- the worker ignores them (phones are always validated, the first image is always stored)
 - Do NOT run enrichment on every result from a search -- ask the user which businesses to enrich first
 
 ## Response Guidelines
