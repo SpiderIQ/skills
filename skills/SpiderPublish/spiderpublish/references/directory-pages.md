@@ -383,7 +383,7 @@ form of the place-id lookup (a claim link).
 
 A site — the renderer, or a startup's own Worker — asks for the page it is drawing, never the
 whole directory. Every option below is on the public door
-`GET /content/directory/listings` (the site's domain picks the tenant); `q`, `near`,
+`GET /content/directory/listings` (the site's domain picks the tenant); `q`, `search`, `near`,
 `radius_km`, `sort`, `min_rating`, `min_reviews`, `after` and `fields` are also on the city
 page `GET /content/directory/categories/{category}/cities/{city}`. The agent form is
 `directory_list_listings` (same names) and the CLI form `spideriq directory listings list`
@@ -391,16 +391,18 @@ page `GET /content/directory/categories/{category}/cities/{city}`. The agent for
 
 | The page | Ask for |
 |---|---|
-| A search box | `?q=bass` — name contains it, case ignored, **3–100 characters** (2 is a 422) |
-| "Near me" | `?near=37.21,-93.29&radius_km=25` — nearest first, each with `distance_km`. `radius_km` at most **50** (default 25), `page_size` at most **50** |
+| A name box | `?q=bass` — name contains it, case ignored, **3–100 characters** (2 is a 422) |
+| A search box | `?search=glock pickup` — **every** word must be somewhere in the listing: name, city, state (code or full name), address, description, category name, ZIP, and `data`'s `services`, `subtypes`, `categories`, `category`, `secondary_categories`, `brands`, `seo.local_tags`, `seo.short_description`, `seo.summary` (top of `data` and `data.custom`). Never `data.raw`, enrichment, phone, email, website. **2–100 characters** (1 or 101 is a 422) |
+| A location box | `?location=houston tx` — split on spaces and commas, **every** part must be in the city, the state code or full name, or the ZIP (`data.postal_code`). **2–100 characters**. Combines with `search` |
+| "Near me" | `?near=37.21,-93.29&radius_km=25` — nearest first, each with `distance_km`. `radius_km` at most **200** (default 25; 201 is a 422), `page_size` at most **50** |
 | A state page | `?state=MO` (or `Missouri`) |
 | A city page by slug | `?city_slug=springfield-mo` — the same slug the city pages use |
 | Several categories / all but one | `?category=plumbers,electricians` · `?exclude_category=roofers` |
 | Best first | `?sort=-rating` · `-reviews` · `name` · `-name` · `rating` · `reviews` · `distance` (needs `near`). Listings with no rating or no reviews come **last** in either direction |
 | Only good ones | `?min_rating=4&min_reviews=10` |
-| A map | `?fields=points` — only `id`, `public_id`, `slug`, `name`, `category_slug`, `latitude`, `longitude` (+ `distance_km`) |
+| A map | `?fields=points` — only `id`, `public_id`, `slug`, `name`, `category_slug`, `latitude`, `longitude`, `city`, `state`, `rating`, `review_count` (+ `distance_km`) |
 | Only what the map shows | `?bbox=-95.8,29.5,-95.0,30.1` — `minLng,minLat,maxLng,maxLat`, edges included; at most **5 degrees** wide and tall (wider: `state=` + `fields=points`); not with `near` |
-| A list of cards | `?fields=summary` — drops `description`, `enrichment` and `data.seo`; adds `photo_url`: one photo (`data.photo`, else `data.image_url`, `data.thumbnail_url`, the first of `data.images`) or `null` |
+| A list of cards | `?fields=summary` — drops `description`, `enrichment` and `data.seo`; adds `photo_url`: one photo (`data.photo`, else `data.custom.photo`, `data.image_url`, `data.thumbnail_url`, the first of `data.images`, `data.custom.logo`) or `null` |
 | Counts beside each filter | `?facets=category,state,city` — see *Filter counts* below |
 
 **Filter counts.** `facets=` takes any of `category`, `state`, `city` and adds
@@ -433,6 +435,11 @@ Save the time you started the walk and send it as `updated_since` next time. Del
 or a whole category fills `removed` (a draft that was never public is not listed). With
 `updated_since` only `category`, `exclude_category`, `fields`, `page_size` and `after` may be
 added; anything else is a 422. `bbox` and `facets` are on `/listings` only, not the city page.
+
+**Search and the content key.** Once `CONTENT_DATA_KEY_MODE=enforce`, a caller without a `site` or
+`external` key sees only name, city, state and address of a listing, so its `search` matches only
+those, and its `location` only city and state (the ZIP lives in `data`). `photo_url` is `null` and a
+point's `rating` is `null` for such a caller. `q` is unchanged: name only.
 
 Every read is capped at 5 seconds on the server; a refused option is a **422** whose
 `error.what_you_sent` names the option.
@@ -548,6 +555,78 @@ their site.
 
 ---
 
+## A finder site — search, near me, a map, brands; restyled by settings
+
+The default theme turns a directory into a finder (*"gun ranges near me"*, *"groomers in
+Austin"*). **A site restyles it with settings, never with a template:** every niche word, number
+and link lives in the site settings under `extensions.directory`
+(`content_update_settings({extensions: {directory: {...}}})`). The pages below are **live on
+publish** once the platform renderer carries them; a settings change needs no deploy.
+
+| Address under `/{directory_base}` | Template | What it shows |
+|---|---|---|
+| `/` (when no CMS page owns it and the site has categories) | `directory-home.liquid` | search box, categories, popular searches, "how it works" |
+| `/search?search=…&location=…` | `directory-search.liquid` | results, filters with counts, sort, page links |
+| `/near?near=37.21,-93.29` | `directory-near.liquid` | the closest listings; a "use my location" button |
+| `/map` | `directory-map.liquid` | a map; "search this area" redraws it for the box on screen |
+| `/state/{code}` · `/state/{code}/{city}` | `directory-state.liquid` | one state, or one city in it, every category |
+| `/brands` · `/brands/{slug}` | `directory-brands.liquid` · `directory-brand.liquid` | the brands you listed; the listings that mention one |
+| `/l/{slug}-{public_id}` | none | a short link: a **301** to the listing's page |
+| `/list-your-business` | `directory-list-your-business.liquid` | the site's signup form |
+
+🔴 **Those seven words are taken.** `search`, `near`, `map`, `brands`, `state`, `l` and
+`list-your-business` are page addresses, so `directory_create_category` refuses them as a slug.
+
+**The three original pages** (category, city, listing) change **only** once `extensions.directory`
+is set: then they gain sort and filters, page links, a map, opening hours and nearby listings.
+With no settings they render byte for byte as before.
+
+**What `extensions.directory` takes** (the server refuses an unknown key, an over-long value, an
+off-site link):
+
+| Key | What it is | Default |
+|---|---|---|
+| `words` | Any of 57 texts: `listing`/`listings` (*"gun range"*/*"gun ranges"*), `hero_title`, `search_placeholder`, `near_button`, `brand`/`brands`, `list_title`, `disclaimer`, … Placeholders `{listings}` `{listing}` `{state}` `{city}` `{count}` `{category}` `{brand}` `{site}`. A word the renderer does not read is a 422 that lists every valid one. | neutral ("business", "Find a local business") |
+| `category_labels` | `{"ranges": "Gun ranges"}` — a label per category slug | the category's name |
+| `brands` | `["Glock", {"name": "Sig Sauer", "slug": "sig", "search": "sig sauer"}]` (≤ 500) | none: no brand pages |
+| `hero_chips` · `popular_searches` | quick links on the home page (`href` = a path on this site) | none |
+| `how_it_works` | ≤ 6 `{title, text}` steps | none |
+| `page_size` · `near_limit` · `near_radius_km` · `nearby_on_listing` | 1–50 · 1–50 · 1–200 · 0–12 | 24 · 30 · 50 · 6 |
+| `distance_unit` | `km` or `mi` | `km` |
+| `map` | `{tile_url (https), attribution, center: [lat, lng], zoom 1–18}` | OpenStreetMap tiles |
+| `signup_form_id` | the SpiderFlow form "list your business" embeds (the forms door) | none: the page says requests are not open yet |
+| `enabled` | `false` turns every setting off again | — |
+
+**Visitor options.** Every finder page reads search, filters, sort, map box and paging from the
+address bar (`?search=`, `?location=`, `?near=`, `?radius_km=`, `?bbox=`, `?category=`,
+`?state=`, `?city_slug=`, `?min_rating=`, `?sort=`, `?page=`, `?after=`, …). Each passes the
+same rule as the door before it is sent; a value the door would refuse is **dropped**, never sent,
+so a typo in a visitor's URL still renders a page. Route values (the category and city in the
+path) always win. Around a point (`near=`) a page asks at most **50** listings.
+
+### The same thing as marketplace parts
+
+For a site built from pages and parts rather than the theme, eight global parts do the same job.
+Insert one with `page_insert_section({page_id, component_slug, props})` like any `sys-*` part.
+
+| Part | It is | Reads |
+|---|---|---|
+| `sys-directory-search` | search box (what + where); `action` = the page that shows results | — |
+| `sys-directory-results` | the results list, count, page links, a photo or a lettered tile | the `directory` source, + visitor options |
+| `sys-directory-filters` | category / state / city / rating / sort, with counts | the facet counts the results part asked for |
+| `sys-directory-card` | the three best-rated listings, as cards | the `directory` source |
+| `sys-directory-profile` | one venue: photo, rating, address, hours, call / directions / website | the `directory` source (`full`) |
+| `sys-directory-map` | a Leaflet map, pins, "search this area" | the `directory` source (`points`) |
+| `sys-directory-near-me` | "use my location" → `?near=` on `action` | the browser's location, asked on click |
+| `sys-directory-list-your-business` | steps + the signup form | `signup_form_id` (or the `form_id` prop) |
+
+A bound part's own filter, sort and limit **win** over the visitor's: pin `category` in the block's
+binding and a visitor cannot change it. The `directory` source is also a plain data source
+(`list_data_sources`, `list_data_source_items({source_id: "directory", …})`); without a key it
+serves the display fields, trimmed, never refused.
+
+---
+
 ## Verify
 
 ```
@@ -591,10 +670,19 @@ content_visual_check({page_url: "https://<tenant>/directory/plumbers/miami-flori
 - **Do not promise a photo.** `photo_url` is `null` when no photo is stored; the import fills one only when the IDAP
   source had one.
 - **Do not page past 10,000 with `page=`.** Follow `next_cursor` with `after=`.
-- **Do not download the whole directory to draw one page.** Ask for that page (`q`, `near`,
-  `state`, `city_slug`, `fields=points`), and keep a cache in step with `updated_since`.
+- **Do not download the whole directory to draw one page.** Ask for that page (`search`, `location`,
+  `near`, `state`, `city_slug`, `fields=points`), and keep a cache in step with `updated_since`.
+- **Do not use `q` for a site's search box.** It matches the name only; `search` matches every field.
 - **Do not hand-maintain a list of IDAP fields.** Read `/content/data-sources`; the set is
   generated and gated.
+- **Do not name a category `search`, `near`, `map`, `brands`, `state`, `l` or
+  `list-your-business`.** The finder pages own those addresses; the create is refused.
+- **Do not restyle a finder by copying a template.** Put the words in `extensions.directory`; a
+  template copy shadows every later platform fix.
+- **Do not promise "open now".** Opening hours are shown as stored; nothing computes whether a
+  listing is open at this moment.
+- **Do not promise `sys-directory-profile` shows a chosen listing.** It shows the first listing its
+  binding returns; pin the filter that picks it.
 - **Do not look for CRM or lead data in `data.raw`.** It is the provider's record; `crm_*` keys
   are never copied or served.
 

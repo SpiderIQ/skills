@@ -109,6 +109,84 @@ spideriq members phone-apps get --project <project_id>
 - A redirect that is not exactly `<listed scheme>://member-sign-in`, a missing challenge or `plain` is
   refused on the page; nothing is ever sent to an unlisted app.
 
+## The member's own account (phone app or site)
+
+These routes are the **member's**, not the brand's: they take the member's own sign-in (the site's
+member cookie, or `Authorization: Bearer <access_token>` from a phone), never a PAT. All live under
+`https://spideriq.ai/api/v1/content/members` (a site's pages reach the same routes through the site).
+
+**Which site.** A site page sends its own host. A phone calling `spideriq.ai` with only a Bearer
+token is on **the token's own site**; a token for another site than the host named is **403**.
+
+**Checked live.** Delete, the people list, @handle and picture ask the members service on every
+call whether this sign-in is still good, so a ban, a deleted login or a revoked phone is refused
+at once (**401** sign-in ended · **403** not an active member · **503** the check could not run:
+retry after 15 s). Each is rate-limited per member (**429**, `Retry-After: 60`; **503** when the
+limit cannot be read). Nothing is cached (`Cache-Control: no-store`).
+
+### Sign out this phone — `POST /app/token/revoke`
+
+`{"refresh_token": "…"}` → **200** `{"ok": true}` whether or not the token was live (RFC 7009);
+ends that phone's sign-in only. A missing token is 400; 429 / 503 as above.
+
+### Sign out everywhere — `POST /me/sign-out-everywhere`
+
+No body → `{"ok": true, "phones": n, "sessions": n}`: every phone and browser of this login **on
+this site**; the login on other sites stays signed in. Clears the site cookie.
+
+### Delete my account — `DELETE /me`
+
+| Body | Answer |
+|---|---|
+| none or `{}` | the preview: `{dry_run, action: "member_self_erase", resource_id, preview, confirm_token, expires_at}` |
+| `{"confirm_token": "…"}` | `{"deleted": true, "user_deleted": bool}` and the site cookie cleared |
+
+The token is valid **15 minutes, once**, for this member only. `preview` lists what goes: the
+login on this site (`deletes_login`), this site's profile values, the picture (`removes_picture`),
+the @handle (`removes_handle`), phones, and comments/chat under "Deleted account" — the same erase
+the brand runs. Other sites keep the member; `user_deleted` is true only when no site holds the
+login any more. Refusals: 410 token expired · 409 already used or the account changed · 403 a
+token not this member's · 422 an unknown body field · **503 the members service could not delete
+the login — nothing was removed**, try again.
+
+### People on this site — `GET /people?search=&cursor=&limit=`
+
+Only while the site's `members_see_each_other` switch is ON (OFF: **404**, as if there were no
+list). Active members of this site only, sorted by name, `limit` 1–50 (20), `search` ≤ 64 chars on
+name or @handle. Each item: `{id, handle, name, image_url, picture_asset_id, fields}`; `fields` are
+the `public` and `members` profile fields — **never** a `staff` field. `next_cursor` (opaque) or
+null; a bad cursor is 422 `INVALID_CURSOR`. One member's page: `GET /people/{id}` (unchanged).
+
+### A profile by @handle — `GET /people/by-handle/{handle}`
+
+The same answer as `GET /people/{id}`; works **signed out** (public fields only) when the switch is
+ON. Unknown handle, switch OFF or a closed membership: 404 `PROFILE_NOT_FOUND`.
+
+### My @handle — `PUT /profile/handle`
+
+`{"handle": "ada_l"}` → `{"handle": "ada_l"}`; `{"handle": null}` clears it. Per site, stored
+lower-case, 3–30 characters, a letter first, then letters, digits or `_` (a leading `@` is
+dropped). 422 `INVALID_HANDLE` · 409 `HANDLE_RESERVED` (admin, support, staff, …) · 409
+`HANDLE_TAKEN` · 429 `HANDLE_COOLDOWN` — one change (clearing included) per **14 days**; the first
+handle is free. The member's own `GET /profile` carries `handle`.
+
+### My picture — `PUT` / `DELETE /profile/picture`
+
+`PUT` the image as the raw body (`Content-Type: image/…`) or as multipart field `file` →
+`{"picture_asset_id": "…", "image_url": "https://media.cdn.spideriq.ai/members/…webp"}`.
+JPEG, PNG, WebP or GIF (by content), at most **5 MB** and 40 megapixels: **413**
+`PICTURE_TOO_LARGE` · **415** `NOT_A_PICTURE` · 503 `PICTURE_UNAVAILABLE`. It is turned upright,
+cropped square, 512 px, re-encoded as WebP with **no EXIF** (no location, no camera). 10 uploads an
+hour. `DELETE` → `{"removed": bool}`. A new picture replaces the old one (the old file is deleted).
+
+- The picture is a **SpiderMedia asset** of the brand (tag `member-picture`, folder
+  `members/<project_id>`, `metadata.member = {project_id, member_user_id, contact_id}`), so the brand
+  sees it in its media library. If the brand deletes it there, the member simply has no picture.
+- `image_url` is **public but unguessable**, not private: anyone holding the URL can load it. It is
+  shown only where the viewer may already see that profile.
+- Erasing the member (theirs or the brand's) deletes the picture; caches may serve it for up to
+  **one hour** after.
+
 ## Refusals
 
 | Status · code | Means | Do |

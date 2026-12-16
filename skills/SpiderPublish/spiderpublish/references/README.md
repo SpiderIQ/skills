@@ -40,6 +40,7 @@ domain file re-explains deploy, the block schema, the booking model, or the tool
 | [`audit.md`](audit.md) | Auditing a tenant's site before a deploy, doing an audit-driven edit pass, running the deploy-readiness probe, link-auditing for 404s, or visual-checking a published page. |
 | [`members.md`](members.md) | Managing a site's members from an agent — the `members:*` token scopes, link_id vs user_id, approve/invite/type/groups, ban · delete login · erase behind preview-then-confirm, the per-site profile fields (visibility / editable_by / required, the members-see-each-other switch), the "My profile" page, and the device + country sign-in summary. |
 | [`community.md`](community.md) | Comments (one reply level) and likes members leave on posts, pages and docs, and chat rooms per member type: putting the `spideriq/community` or `spideriq/community-chat` block on a page (or in the post template), who may comment, the member-keyed posting limits (fail closed), and moderating by token — the report queue, hide / pin / delete, comment bans with an end date (preview-then-confirm), erase. |
+| [`lenses.md`](lenses.md) | The one lens door: list, schema, open, save, history and undo for every lens (the website is lens `site`) by HTTP, the `lens_*` MCP tools (kitchen sink) and `spideriq lens`: base_version and stale per file or per field, draft vs direct, which key reaches which lens, undo without losing anything. |
 
 ## API surface — the correct bases
 
