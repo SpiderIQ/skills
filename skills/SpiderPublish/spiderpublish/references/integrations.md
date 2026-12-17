@@ -302,9 +302,11 @@ content_add_domain({
 # → { success: true, domain: "www.acme.com", verification_status: "pending", cname_target: "..." }
 ```
 
-### Step 2 — Add the DNS record at the registrar
+### Step 2 — Add the DNS records at the registrar
 
-Give the tenant the exact record to add:
+First the proof of ownership, for every domain: `TXT`, name `_spideriq-verify.www.acme.com`, value the `verification_token` from step 1. `content_verify_domain` passes only on this record; a CNAME or A record is never proof.
+
+Then the record that routes traffic:
 
 | Type | Name | Value | TTL |
 |---|---|---|---|
@@ -383,7 +385,7 @@ CF for SaaS handles the redirect at edge — no SpiderPublish code involvement.
 1. content_add_domain(domain="www.acme.com", is_primary=True)
                                        # safe-default gated; preview + confirm
 2. (send tenant the CNAME instruction)
-3. (tenant adds CNAME at registrar)
+3. (tenant adds the _spideriq-verify TXT and the CNAME at registrar)
 4. poll content_verify_domain until verified + cert active
 5. content_visual_check(page_url="https://www.acme.com")
 6. (optional) content_add_domain("acme.com", redirect_to="www.acme.com")

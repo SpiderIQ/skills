@@ -912,7 +912,7 @@ The choice depends on **who owns the Cloudflare zone for the domain**.
 
 | Path | When | DNS step |
 |---|---|---|
-| **A — In-account zone** | SpiderIQ owns the Cloudflare zone (rare — only for sub-domains of `spideriq.ai`-adjacent zones we manage) OR you've moved the customer's zone into the SpiderIQ Cloudflare account | A Worker Route is auto-bound on the zone. No DNS change needed beyond pointing the domain at our nameservers. |
+| **A — In-account zone** | SpiderIQ owns the Cloudflare zone (rare — only for sub-domains of `spideriq.ai`-adjacent zones we manage) OR you've moved the customer's zone into the SpiderIQ Cloudflare account | `content_verify_domain` binds a Worker Route on the zone, after the TXT proof. No DNS change needed beyond pointing the domain at our nameservers. |
 | **B — CF-for-SaaS** | The customer owns their Cloudflare zone (most common path for client domains) | Customer adds a CNAME (`acme.com → <something>.spideriq.ai`). SpiderPublish registers the hostname with CF-for-SaaS, which negotiates the TLS cert + edge routing. |
 
 **Don't register both for the same hostname.** It silently produces CF 522s (the edge can't decide which Worker to dispatch to). If you don't know which path applies, ask the SpiderIQ team — they own the call.
@@ -924,8 +924,8 @@ Full breakdown: catalog/CLAUDE.md → "Two domain onboarding paths".
 ```
 1. content_list_domains             — see what's already registered
 2. content_add_domain               — register the new hostname
-3. (DNS step OUTSIDE SpiderPublish)  — customer adds the CNAME / moves the zone
-4. content_verify_domain            — server checks DNS; on success, the domain serves traffic
+3. (DNS step OUTSIDE SpiderPublish)  — customer adds the TXT record (proof) and the CNAME (routing)
+4. content_verify_domain            — server reads the TXT record; only then does the domain serve traffic
 ```
 
 Optionally: `content_set_primary_domain` after verify, to make this domain the canonical one (the one `form_preview_url` and other URL-builders use as the host).
@@ -955,19 +955,19 @@ content_add_domain({ domain: "acme.com" })
 //   }
 ```
 
-The response tells you what DNS record the customer needs to add. For Path B (CF-for-SaaS), you'll typically get a `cname_target` to point `acme.com` at. For Path A (in-account zone), there's no DNS change beyond pointing the zone at our nameservers.
+The customer adds two records: the TXT record that proves ownership (both paths), and, for Path B, the CNAME that routes traffic.
 
-**`content_add_domain` is NOT gated.** It mutates immediately. (You can't "add" a domain wrong — it's just a row in `content_domains`; verification is what gates routing.)
+**`content_add_domain` is NOT gated.** It mutates immediately. (You can't "add" a domain wrong — it's just a row in `content_domains`; verification is what gates routing: `worker_route_status` reads `after_verification`.) A `spideriq.ai` host is refused with 403; the free `<label>.sites.spideriq.ai` address comes with publish or `POST /domains/subdomain`.
 
 #### 3. DNS step (customer-side, outside SpiderPublish)
 
-Hand the `cname_target` (or `verification_token` if TXT-based) to the customer:
+Hand the customer both records:
 
-> "Please go to your DNS provider and add a CNAME record:
-> - Name: `acme.com` (or `@` for the apex)
-> - Type: `CNAME`
-> - Value: `tenant-cli_xxx.sites.spideriq.ai`
-> - TTL: 300 (5 min)"
+> "Please go to your DNS provider and add:
+> - `TXT`, name `_spideriq-verify.acme.com`, value the `verification_token` (`spideriq-verify-...`)
+> - `CNAME`, name `acme.com` (or `@` for the apex), value `sites.spideriq.ai`"
+
+The TXT record is the only proof of ownership: a CNAME or A record never verifies a domain.
 
 Apex domain caveat: many DNS providers don't allow CNAME on the apex (`acme.com`). Workarounds:
 - Cloudflare DNS: CNAME flattening — supported automatically.
@@ -980,17 +980,18 @@ DNS propagation: typically <5 min globally; can take up to 48 hours on stale res
 
 ```
 content_verify_domain({ domain: "acme.com" })
-// → { success: true, host: "acme.com", verified_at: "2026-05-24T...", cname_observed: "tenant-cli_xxx.sites.spideriq.ai" }
+// → { domain: "acme.com", is_verified: true, ssl_status: "provisioning", needs_deploy: false, ... }
 ```
 
-If `success: false`, the response carries why:
+Not proven yet = HTTP 422 `{ is_verified: false, reason, expected: { type: "TXT", name, value } }`, and nothing is routed:
 
-| Reason | What to fix |
+| `reason` | What to do |
 |---|---|
-| `cname_mismatch` | DNS still points at the old host. Wait for propagation (re-check in 5-10 min). |
-| `txt_missing` | TXT-based verification — customer hasn't added the `spideriq-verify-...` TXT record yet. |
-| `cf_saas_pending` | CF is still negotiating the TLS cert (15-60s typical). Re-check in 30s. |
-| `no_authority` | The PAT scope doesn't own this domain. Check tenant binding. |
+| `txt_missing` | No TXT record at `expected.name`, or another value. Add it exactly; DNS can take a few minutes. |
+| `dns_unreadable` | DNS did not answer. Try again in a minute. |
+| `platform_host` | A `spideriq.ai` address. It cannot be connected as a custom domain. |
+
+`content_add_domain` answering 409 with `expected` means another workspace added the domain without proving it: publish that TXT record, then add the domain again and it moves to you.
 
 Verification is idempotent — call it as often as needed until it succeeds.
 
