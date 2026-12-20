@@ -16,7 +16,7 @@
 ## The six calls
 
 Base: `https://spideriq.ai/api/v1/dashboard/lenses` (or `/api/v1/dashboard/projects/{project_id}/lenses`).
-A name may hold a slash: `booking/services` is one lens.
+A name may hold a slash: `booking/services` is one lens. Site members: `members/*` (`members.md`).
 
 | Call | HTTP | MCP (`@spideriq/mcp`) | CLI |
 |---|---|---|---|

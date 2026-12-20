@@ -109,6 +109,36 @@ spideriq members phone-apps get --project <project_id>
 - A redirect that is not exactly `<listed scheme>://member-sign-in`, a missing challenge or `plain` is
   refused on the page; nothing is ever sent to an unlisted app.
 
+## The members lenses — the roster, groups, profile fields and page access as tables
+
+Four direct lenses on the one lens door (`lenses.md`): open the whole table, change the lines you
+mean, save once against the version you opened. A change is live at once; a line left out is kept.
+
+| Lens | One line per | You change | Waits for the person (ask first) |
+|---|---|---|---|
+| `members/members` | member, by email | `groups` | `status` ban/unban (also `members:moderate`), `role`, a new line (an invite: it emails them) |
+| `members/groups` | group, by slug | `name`, `active`; a new slug makes a group (brand Admins only) | a delete (members keep their other groups) |
+| `members/profile-fields` | profile field, by key, + `_site` | `visibility`, `editable_by`, `required`; a new key puts an existing People custom field on the profile | `_site.members_see_each_other` on; taking a field off |
+| `members/page-access` | page, by slug | `access` / `groups` that let fewer people in | anything that lets more people in |
+
+```bash
+spideriq lens open members/members --project <site>          # rows by email: name, status, groups, role, joined
+spideriq lens save members/members --project <site> --base-version <version> \
+  --changes '[{"key":"anna@x.com","values":{"groups":["vip"]}}]'
+spideriq lens history members/members --project <site>       # who, when, old -> new; outside changes too
+```
+
+- **Scopes**: open needs a members scope; save needs `members:write` (a ban `members:moderate`).
+- **Ask first**: 403 `lens.ask_first` lists the changes in `ask_first`. Nothing was written. Show the
+  person; their own save is the write. Do not route around it with another tool.
+- A member's `name` is their own login name (every site): given with an invite, never changed here.
+  No member line is deleted here: erase stays `members_erase` with the person's yes.
+- `members/members` is **not one transaction** (`"atomic": false` in the answer): a failed write puts
+  the earlier ones back, and a 502 says what could not be.
+- "Who joined this week": open `members/members` and read `joined`.
+
+---
+
 ## The member's own account (phone app or site)
 
 These routes are the **member's**, not the brand's: they take the member's own sign-in (the site's
@@ -116,13 +146,18 @@ member cookie, or `Authorization: Bearer <access_token>` from a phone), never a 
 `https://spideriq.ai/api/v1/content/members` (a site's pages reach the same routes through the site).
 
 **Which site.** A site page sends its own host. A phone calling `spideriq.ai` with only a Bearer
-token is on **the token's own site**; a token for another site than the host named is **403**.
+token (no member cookie) is on **the token's own site**; a token for another site than the host
+named is **403**.
 
 **Checked live.** Delete, the people list, @handle and picture ask the members service on every
 call whether this sign-in is still good, so a ban, a deleted login or a revoked phone is refused
 at once (**401** sign-in ended · **403** not an active member · **503** the check could not run:
-retry after 15 s). Each is rate-limited per member (**429**, `Retry-After: 60`; **503** when the
-limit cannot be read). Nothing is cached (`Cache-Control: no-store`).
+retry after 15 s). A token whose account is gone answers the same way on every route: **401**
+`invalid_session` after an erase or the member's own delete, **403** `membership_closed` when the
+brand banned the member or deleted their login. Sign the app out on either.
+**503** `member_not_ready` is only a new sign-up still being set up: retry after 5 s. Each is
+rate-limited per member (**429**, `Retry-After: 60`; **503** when the limit cannot be read).
+Nothing is cached (`Cache-Control: no-store`).
 
 ### Sign out this phone — `POST /app/token/revoke`
 
@@ -142,8 +177,9 @@ this site**; the login on other sites stays signed in. Clears the site cookie.
 | `{"confirm_token": "…"}` | `{"deleted": true, "user_deleted": bool}` and the site cookie cleared |
 
 The token is valid **15 minutes, once**, for this member only. `preview` lists what goes: the
-login on this site (`deletes_login`), this site's profile values, the picture (`removes_picture`),
-the @handle (`removes_handle`), phones, and comments/chat under "Deleted account" — the same erase
+login itself (`deletes_login`: false when another site still holds it, null when that could not be
+checked), this site's profile values, the picture (`removes_picture`), the @handle
+(`removes_handle`), phones, and comments/chat under "Deleted account" — the same erase
 the brand runs. Other sites keep the member; `user_deleted` is true only when no site holds the
 login any more. Refusals: 410 token expired · 409 already used or the account changed · 403 a
 token not this member's · 422 an unknown body field · **503 the members service could not delete
@@ -155,12 +191,15 @@ Only while the site's `members_see_each_other` switch is ON (OFF: **404**, as if
 list). Active members of this site only, sorted by name, `limit` 1–50 (20), `search` ≤ 64 chars on
 name or @handle. Each item: `{id, handle, name, image_url, picture_asset_id, fields}`; `fields` are
 the `public` and `members` profile fields — **never** a `staff` field. `next_cursor` (opaque) or
-null; a bad cursor is 422 `INVALID_CURSOR`. One member's page: `GET /people/{id}` (unchanged).
+null; a bad cursor is 422 `INVALID_CURSOR`. One member's page: `GET /people/{id}`.
+A member and someone they blocked, or who blocked them (community block), are left out of each
+other's list, and `GET /people/{id}` answers the signed-in viewer 404 `PROFILE_NOT_FOUND` for that pair.
 
 ### A profile by @handle — `GET /people/by-handle/{handle}`
 
 The same answer as `GET /people/{id}`; works **signed out** (public fields only) when the switch is
-ON. Unknown handle, switch OFF or a closed membership: 404 `PROFILE_NOT_FOUND`.
+ON. Unknown handle, switch OFF, a closed membership, or a block either way between the signed-in
+viewer and that member: 404 `PROFILE_NOT_FOUND`.
 
 ### My @handle — `PUT /profile/handle`
 
@@ -184,14 +223,15 @@ hour. `DELETE` → `{"removed": bool}`. A new picture replaces the old one (the 
   sees it in its media library. If the brand deletes it there, the member simply has no picture.
 - `image_url` is **public but unguessable**, not private: anyone holding the URL can load it. It is
   shown only where the viewer may already see that profile.
-- Erasing the member (theirs or the brand's) deletes the picture; caches may serve it for up to
-  **one hour** after.
+- Erasing the member (theirs or the brand's) deletes the picture; the CDN may serve it for up to
+  **one hour** after, and a browser that already loaded it for up to **four hours**.
 
 ## Refusals
 
 | Status · code | Means | Do |
 |---|---|---|
 | 403 `MEMBERS_SCOPE_REQUIRED` | the token lacks the scope named in the body | ask for the scope; stop |
+| 403 `lens.ask_first` / `members.scope_required` (a members lens) | the person decides / the key lacks the scope | show the person / ask for the scope |
 | 428 `CONFIRM_REQUIRED` | a destructive call with neither dry_run nor a token | preview first |
 | 410 / 409 / 403 on confirm | token expired / already used or the row changed / another tenant's token | preview again |
 | 400 on `status=banned` via the member PATCH | tokens ban through the ban route | use `members_ban` |

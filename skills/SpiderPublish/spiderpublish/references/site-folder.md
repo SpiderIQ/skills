@@ -17,7 +17,7 @@
 
 | File | Holds |
 |---|---|
-| `site.html` | one `<site>` tag: name, colours, fonts, logo, SEO defaults, analytics ids, `<account>` (the owner's facts), `<social>`, `<head-code>` |
+| `site.html` | one `<site>` tag: name, colours, fonts, logo, SEO defaults, analytics ids, `<account>` (the owner's facts, `<hours>`, `<closed>`), `<social>`, `<head-code>` |
 | `header.html`, `footer.html` | one `<header use="…">` / `<footer use="…">`: a ready-made part |
 | `pages/<name>.html` | one `<page>` of `<section use="…">` (a part), `<section free="…">` (the folder's own), `<booking>`, `<form>` |
 | `sections/<name>.html` / `.jsx` | the folder's own section, when no part fits |
@@ -93,8 +93,12 @@ Every call with its example and errors: `https://publish.spideriq.ai/docs/api-re
 - **A key made for one website** reaches that website's tools, settings and domains only. Its build key saves
   settings and writes domains, live at once (`site_settings`, `site_domains`: they name the site's own project
   from its label); settings in `site.html` wait for Publish. `PUT …/publish-when-slow`
-  needs the publish key: the build key gets 403 `SITE_KEY_NEEDS_PUBLISH`.
+  needs the publish key: the build key gets 403 `SITE_KEY_NEEDS_PUBLISH`. A key's settings save passes the
+  `<head-code>` script lint (422 with `findings`), and a save with `base` (the values you read) is refused with
+  409 `settings.changed_meanwhile` for a field someone changed meanwhile: nothing is saved; ask the person.
 - **Business facts** live once, in `<account>` in `site.html`; a footer whose phone or address differs is a warn.
+  Closed days: `<closed from="2026-12-24" to="2026-12-26" note="Christmas"/>` inside `<account>`, one per stretch
+  (dates `YYYY-MM-DD`, at most 50, note up to 120); the website stops showing one once its last day has passed.
 
 ## Gotchas
 

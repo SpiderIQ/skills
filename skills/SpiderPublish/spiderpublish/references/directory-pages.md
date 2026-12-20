@@ -381,6 +381,32 @@ form of the place-id lookup (a claim link).
 
 ## Build a site without downloading everything
 
+🔴 **Never list every listing in a page.** Whole-site facts come ready-made in two answers;
+a page lists only the one page a visitor is on.
+
+| The page needs | Call | Agent / CLI |
+|---|---|---|
+| Totals, the category list, the state list, the city list (home, category, state, city pages, llms.txt) | `GET /content/directory/summary` | `directory_summary(domain)` · `spideriq directory summary <domain>` |
+| Every map pin (a map, a sitemap of listing URLs) | `GET /content/directory/points[?category=a,b&state=TX]` | `directory_points(domain, category?, state?)` · `spideriq directory points <domain>` |
+| The listings on this page | `/content/directory/listings?…&page=N` (or the city page), one page | `directory_list_listings` |
+| One store | `/content/directory/listings/by-id/{public_id}` | |
+
+`summary` answers `{version, totals: {listings, categories, cities, states}, categories: [{slug,
+name, listing_count, city_count}], states: [{code, name, listing_count, city_count}], cities:
+[{city, city_slug, state, listing_count, avg_rating, categories}]}`, counted from the published
+listings each time the directory changes (never from the stored counters). `points` answers
+`{version, fields, total, points}`, each row `[public_id, slug, name, category_slug, lat, lng,
+rating]`, every published listing, no paging. Both are gzipped and carry an `ETag`: send it back
+as `If-None-Match` and an unchanged directory answers **304** with no body.
+
+**The walk guard** (`DIRECTORY_WALK_GUARD_MODE`, today `log`): every directory call is counted
+per site per hour. On the list doors a `page` past **5** or a `page_size` past **100** is over the
+limit, and so is a site past **20,000 list calls or 2 GB a day** (a warning to the platform) or
+**60,000 calls or 6 GB** (the cap). In `log` nothing is refused; once `enforce` is switched on the
+first answers 400 `directory_page_too_deep` and the cap answers 429 `directory_budget_exceeded`
+with `Retry-After` to 00:00 UTC. `summary`, `points` and single-listing reads never count against
+the budget. Build on `summary` + `points` + one page per page and none of this is ever reached.
+
 A site — the renderer, or a startup's own Worker — asks for the page it is drawing, never the
 whole directory. Every option below is on the public door
 `GET /content/directory/listings` (the site's domain picks the tenant); `q`, `search`, `near`,
@@ -509,9 +535,9 @@ Rebuilds the **`city_stats` materialized view** — the per-(category, city) rol
 city pages read to know which cities exist and how many listings each holds.
 
 🔴 **It does NOT recompute a category's `listing_count`.** That column lives on the category row
-and is maintained by the **write** paths only (bulk upsert, import, prune, delete-listing). Nothing
-recomputes it on demand and this tool will not. If a `listing_count` looks wrong, re-run the write
-that produced it.
+and is maintained by the **write** paths only (single and bulk upsert, import, prune,
+delete-listing). Nothing recomputes it on demand and this tool will not. For counts a site shows,
+read `GET /content/directory/summary`: it counts the published listings themselves.
 
 You rarely need `directory_refresh_stats` at all — every write path refreshes `city_stats` itself.
 Reach for it when a hub or city page shows a stale city list after a change made outside the normal

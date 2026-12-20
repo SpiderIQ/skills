@@ -70,6 +70,7 @@ Sending one email's settings replaces that email's stored settings; the other is
 - **`unlock_mode` is only a default.** A new lesson gets `previous_done` (sequential) or `none` (open). Changing the mode later does not touch existing lessons — `course_apply_unlock` rewrites all of them in one call.
 - **The video percent comes from the learner's browser**, so it is not proof for compliance training.
 - **Lesson video** = `video_asset_id`, a SpiderMedia video (ids: `catalog_list_assets kind=video`). Uploaded as a lesson video → **protected**: only an enrolled, signed-in learner can play it, from the site's own address. Any other video is public; the save says "not locked". A video has a state: `processing` shows "This video is being prepared" (publishing answers a notice), `failed` shows "not available". Another workspace's id, an image or a `.mov` → 422. Deleting a video a lesson uses → 409 `ASSET_IN_USE` naming the lesson. `video_media_id` is for old lessons only; never send both.
+- **Getting lesson videos in** — files on a person's computer: `spideriq content courses import <folder> --course <course_id>`, run where the files are. Subfolders become modules, files become DRAFT lessons with protected video, in file-name order (2 before 10, the number is dropped from the title). `--dry-run` prints the plan. If it stops, run it again: it sends only what is missing. mp4, webm or mov, 2 GB each. One file you hold yourself: `course_lesson_video_upload_request` → PUT the bytes to `upload_url` with exactly `upload_headers` → `course_lesson_video_upload_complete` → `video_asset_id`. Without the file you cannot do the PUT: ask the person to run the command.
 - **Search and AI crawlers** see `/courses` and `/courses/{slug}` (sitemap, llms.txt, llms-full.txt) — never a lesson, and a page used as a lesson is left out of them too. `robots: "noindex,follow"` on a course keeps its page out as well.
 - **`courses` is a reserved route base** — a custom collection cannot use it.
 - **Paid courses** need `price_amount` (minor units: 4900 = 49.00) and `currency`. Paid checkout is not available yet; set the price now, sell later.
@@ -80,6 +81,7 @@ Sending one email's settings replaces that email's stored settings; the other is
 spideriq content courses create --title "Intro to widgets" --free
 spideriq content courses modules create <course_id> --title "Basics"
 spideriq content courses lessons create <course_id> <module_id> --title "What is a widget" --markdown "…" --status published
+spideriq content courses import ./my-videos --course <course_id> --dry-run
 spideriq content courses quizzes create <course_id> <lesson_id> --form <flow_id> --required
 spideriq content courses apply-unlock <course_id> --unlock-after previous_done --unlock-after-days 0
 spideriq content courses publish <course_id>
@@ -91,6 +93,29 @@ spideriq content courses funnel <course_id>
 
 ## Showing a course on the site
 
-The `courses` data source lists published courses for a `kind='dynamic'` component (fields:
+**Five parts for any page** (marketplace category `courses`; `marketplace_search` finds them). They show
+published courses only, take the site's theme colours, and every word in them is a setting.
+
+| Part | Shows | Choose the course |
+|---|---|---|
+| `sys-course-list` | published courses, newest first; block `layout`: `grid` (default) or `list` | `data_binding.limit` for how many |
+| `sys-course-card` | one course with a link to its page | optional; without one, the newest |
+| `sys-course-outline` | modules and lesson titles, length, free previews | **required** |
+| `sys-course-enroll` | enroll in a FREE course; Start or Continue for a learner | **required** |
+| `sys-my-courses` | the signed-in member's courses and progress | none: no binding |
+
+```json
+{ "type": "component", "component_slug": "sys-course-outline", "component_version": "1.0.0", "data": {},
+  "data_binding": { "source_id": "courses", "filter": { "slug": "intro-to-widgets" } } }
+```
+
+- The course goes in `data_binding.filter.slug`, **never in `props`**. `layout` is a field of the block, next to `props`.
+- `sys-course-enroll` and `sys-my-courses` need a published log-in page: a signed-out visitor is sent there and comes back.
+- A course with a price shows no price and no enroll button: nobody can pay online yet.
+- Lessons, their video and quizzes stay on the lesson page; no part carries them.
+- Needs the site's renderer update (one deploy) and the parts live on the platform.
+
+**Your own part:** the `courses` data source lists published courses for a `kind='dynamic'` component (fields:
 `slug`, `title`, `subtitle`, `cover_image_url`, `cover_image_alt`, `price_mode`, `price_amount`,
-`currency`, `published_at`, `lesson_count`, `duration_seconds`; filters `price_mode`, `slug`).
+`currency`, `published_at`, `lesson_count`, `duration_seconds`; filters `price_mode`, `slug`, and
+`outline=true` with a `slug`, which adds `modules`: module and lesson titles, never lesson content).

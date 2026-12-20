@@ -1037,3 +1037,69 @@ set_bg_video_agent_meta(
 
 - [recipes/marketplace-search-and-insert](marketplace.md#browse-and-insert-section) — once metadata is filled, find assets by intent
 - [tool-surface.md — full tool catalog](tool-surface.md) — full tool catalog including the `set_*_agent_meta` apply tools
+
+---
+
+## Collection Kits
+
+A **collection kit** is a ready-made list a vendor gives every client: a frozen copy of one
+collection's fields (a menu, a team, a price list), with optional sample rows and an optional
+part that shows it. Gusto, YAP.pet and GunGuard each build theirs once; every paying client
+will get the same list.
+
+**Kitchen-sink only.** The three `collection_kit_*` tools are in `@spideriq/mcp`, not in
+`@spideriq/mcp-publish`. CLI: `spideriq marketplace kits list|get|submit|mine`.
+
+### What a kit holds
+
+| Part | From | Note |
+|---|---|---|
+| Fields | the collection's `schema_json`, stored as it is | checked with the collection field rules again |
+| Address default | the collection's `route_base` and `is_public` | |
+| Sample rows | the collection's PUBLISHED rows (`seed: published`) | at most 200 rows and 1 MB; always installed as **drafts** |
+| Display part | `part_slug`, a component your workspace can read | optional |
+| Needs first | `related`: other kit slugs (menu needs menu-sections) | each must be an approved kit of the same vendor when this one is approved |
+
+Each submission is a new **version**. A kit's slug is its collection's slug (hyphens only).
+
+### Submit one (vendor workspace, Admin role or the workspace key)
+
+```bash
+# 1. Build the collection with today's tools (content collections create / records), publish the sample rows.
+# 2. Preview, then submit, from the project that holds it:
+spideriq marketplace kits submit menu --seed published --part gusto-menu --dry-run
+spideriq marketplace kits submit menu --seed published --part gusto-menu
+# MCP: collection_kit_submit {collection: "menu", seed: "published", part_slug: "gusto-menu", dry_run: true}
+spideriq marketplace kits mine          # every version you submitted, with status and the reason of a decision
+```
+
+| Answer | Means |
+|---|---|
+| 201 `status: submitted` | waiting for a super admin |
+| 409 `kit.submission_pending` | a version of this slug is still waiting; nothing written |
+| 409 `kit.unchanged` | it equals the approved version; nothing written. Change the collection first |
+| 422 `kit.part_not_found` | the part is not yours and not a marketplace part |
+| 422 `kit.too_many_seed_records` | more than 200 published rows: unpublish, or `seed: none` |
+
+A super admin approves it and sets the **vendor** and whether the general marketplace shows it.
+You never send `vendor` or `show_in_general` yourself (403). Approving a new version retires the
+old one; the old one stays readable by its number.
+
+### Find one
+
+```bash
+spideriq marketplace kits list                    # the general shelf
+spideriq marketplace kits list --vendor gusto     # Gusto's kits, shown in general or not
+spideriq marketplace kits get gusto menu          # fields, sample rows, part
+spideriq marketplace kits get gusto menu --version 1
+# MCP: collection_kit_list {vendor: "gusto"} · collection_kit_get {vendor: "gusto", slug: "menu"}
+```
+
+`GET /api/v1/content/marketplace/collection-kits?vendor=` is public. A waiting or rejected version
+is never shown.
+
+### Not yet
+
+Installing a kit into a client's project, updating an installed kit, and showing a kit on a
+website (`fill="collection:…"`) are not available yet. Do not copy a kit's fields into a
+collection by hand to stand in for an install.

@@ -1169,10 +1169,15 @@ Every field is optional.
 | `email` | 320 | Needs `@` and a dotted domain. |
 | `hours` | 50 items | When the door is open (not when a booking can be made). Each item is a string `"Mo-Fr 09:00-17:00"` or an object `{ days: ["Sa","Su"], opens: "10:00", closes: "14:00" }`. Days: `Mo`…`Su`, the full English name, or a schema.org day URL. |
 | `booking_url` | 2,000 | A site path such as `/book`, or an `http(s)` link. Nothing else. |
+| `closed` | 50 items | Closed days on dates (a holiday, a week off): `{ from: "2026-12-24", to: "2026-12-26", note: "Christmas" }`, dates `YYYY-MM-DD`, `to` the last closed day, `note` up to 120. The public read and the website leave out a row once its `to` has passed; the dashboard and a website key read every row. |
 
 **Every template reads them** as `{{ account.name }}`, `{{ account.phone }}`, `{{ account.hours }}` …; an unset field renders empty. `{{ company_name }}` and the other landing-page merge tags are the VISITOR's company — the site owner's own name is `{{ account.name }}`. The full variable list with examples: `content_get_variables` → `account`.
 
-**Structured data comes free.** A site with `account` facts carries one LocalBusiness JSON-LD block (name, address, phone, email, opening hours) on every page. Nothing to switch on.
+**Structured data comes free.** A site with `account` facts carries one LocalBusiness JSON-LD block (name, address, phone, email, opening hours, closed days still to come) on every page. Nothing to switch on.
+
+**Save on what you read.** Add `base`: the values you read for the fields you change, same shape (`{ account: { phone: "+1 305 555 0100" } }`). A field someone changed meanwhile answers 409 `settings.changed_meanwhile` with `conflicts: [{ field, yours, theirs, changed_at }]` and nothing is saved. Show both values to the person; to keep theirs, drop the field; to keep yours, send it again with `base` set to `theirs`. A field without a base saves as before.
+
+**Custom code on a builder site.** With a website key, or on a builder site, `custom_head_scripts` / `custom_footer_scripts` pass the `site.html` script lint: a `<script src>` or a script that calls the network is refused with 422 and `findings`. Analytics go in `google_analytics_id` / `plausible_domain` / `posthog_project_key`.
 
 ### The field list
 

@@ -1,8 +1,8 @@
-# Community — comments, likes and chat rooms on a site, and moderating them
+# Community — comments, likes, chat rooms, follow and 1:1 chat on a site, and moderating them
 
 > **REQUIRES — read before you plan.**
 > **Token scopes:** reading needs any `members:*` scope; `community_settings_set` needs `members:write`; hide, unhide, pin, unpin, delete (comments and chat messages), resolving reports and comment bans need `members:moderate`. Without it: **403 `MEMBERS_SCOPE_REQUIRED`** naming the scope. Ask a brand admin; do not retry. Dashboard sessions are not affected.
-> **On MCP?** The 18 `community_*` tools are `@spideriq/mcp` (kitchen sink) **only**; `@spideriq/mcp-publish` answers a `community_*` call with a hint naming the kitchen sink. **CLI:** `spideriq community …` and `spideriq members ban-commenting`. **HTTP:** the routes below with the Bearer PAT. **Skill methods:** the same routes as `listComments`, `hideComment`, `unhideComment`, `pinComment`, `unpinComment`, `deleteComment`, `listReports`, `resolveReport`, `banCommenting`, `unbanCommenting`, `listCommentBans`, `listChatRooms`, `listChatMessages`, `hideChatMessage`, `unhideChatMessage`, `deleteChatMessage`, `getCommunitySettings`, `setCommunitySettings` — on the workspace's **default website** only (no site selector); another site = MCP `project` or the CLI `--project`.
+> **On MCP?** The 19 `community_*` tools are `@spideriq/mcp` (kitchen sink) **only**; `@spideriq/mcp-publish` answers a `community_*` call with a hint naming the kitchen sink. **CLI:** `spideriq community …` and `spideriq members ban-commenting`. **HTTP:** the routes below with the Bearer PAT. **Skill methods:** the same routes as `listComments`, `hideComment`, `unhideComment`, `pinComment`, `unpinComment`, `deleteComment`, `listReports`, `resolveReport`, `banCommenting`, `unbanCommenting`, `listCommentBans`, `listChatRooms`, `listChatMessages`, `hideChatMessage`, `unhideChatMessage`, `deleteChatMessage`, `getCommunitySettings`, `setCommunitySettings` — on the workspace's **default website** only (no site selector); another site = MCP `project` or the CLI `--project`.
 > **⚠️ Destructive = preview, then confirm.** Deleting a comment, deleting a chat message and a comment ban take `?dry_run=true` first (returns a `confirm_token`, valid once), then `?confirm_token=…`. A token call with neither is **428 `CONFIRM_REQUIRED`**. The MCP tools and the CLI preview by default.
 > **No deploy for moderation.** Every change here is live at once. Putting comments on a page is a page edit (a block); on posts it is a template edit, which a site deploy ships.
 
@@ -48,6 +48,45 @@ Retiring a type hides its room, bringing it back shows the room with its old mes
 | Body | 1 – 2,000 characters of plain text | 422 |
 | A posting check cannot be made | — | **503 `community_check_unavailable`** |
 
+## Between members: follow, 1:1 chat, block, report
+
+Members do these themselves on the site, in the phone app or in React blocks; **no tool does
+them for a member.** A member is named by their id on this site (`member_id`: the link id of
+their profile page; every message author and list entry carries it) or `me`; another site's
+id is a 404. Routes (member session, through the site relay `/api/community/*` or the API with
+the member's Bearer token), under `/api/v1/content/community`:
+
+**Which site** (these routes, and the comments, likes and chat rooms above). A site page sends its
+own host. A phone calling `https://spideriq.ai` with only a Bearer token (no member cookie) is on
+**the token's own site**; a token for another site than the host named is **403** `other_site`. A
+token that expired or whose account is gone is **401** `invalid_session`, also on the reads a
+signed-out visitor may make: sign the app out.
+
+| Do this | Route | Needs the switch |
+|---|---|---|
+| Follow / stop | `PUT` · `DELETE /members/{member}/follow` (repeat = no change) | yes |
+| Who they follow / who follows them | `GET /members/{member}/following` · `/followers?cursor=&limit=` | yes |
+| Open the 1:1 room (made on first contact) | `POST /direct/{member}` `{body?}` → `{room, created, message}` | yes |
+| Block / unblock | `PUT` · `DELETE /members/{member}/block` | no |
+| My blocks | `GET /blocks` | no |
+| Report a member (and one of their messages) | `POST /members/{member}/report` `{reason, note?, message_id?}` | no |
+
+- **The switch** `follows_and_dms_enabled` (per site, **off** by default; `community settings
+  set --follows-dms on`). Off = follow and 1:1 routes and rooms answer 404. Block and report
+  always work.
+- **A 1:1 room** is then a room like the others: `GET /rooms` lists it (`kind: "direct"`,
+  `member`, unread), and messages, edit, delete, like, read and polling use `/rooms/{id}/…`.
+  Only its two members open it; anyone else gets 404.
+- Another member's follow lists show only while the site lets **members see each other**
+  (`members.md`); your own always.
+- **A block** works both ways: no new 1:1 messages, the follows between them go, and neither
+  sees the other in people and follower lists or in group-room messages. The blocked member is
+  not told: they get 403 `member_unavailable`, the same answer for a block either way.
+- Limits (per member): follow 20 a minute, 300 a day (50 in the first day); a new person to
+  message 5 a minute, 30 a day (5 in the first day); member reports 5 a minute, 20 a day (5 in
+  the first day) → 429 + `Retry-After`. A banned member (comment ban) cannot follow or
+  message. A check that cannot be made = **503**, never allowed.
+
 ## Who may comment (per site)
 
 | Setting | Values | Default |
@@ -55,6 +94,7 @@ Retiring a type hides its room, bringing it back shows the room with its old mes
 | `comments_enabled` | `true` · `false` (members still read) | `true` |
 | `who_may_comment` | `members` (every active member) · `groups` (only `allowed_groups`) | `members` |
 | `allowed_groups` | group slugs (`members.md` § groups) | `[]` |
+| `follows_and_dms_enabled` | members follow each other and chat 1:1 | `false` |
 
 A pending, invited or banned member never comments or chats. Liking needs an active
 membership. These settings are for comments only; chat has no on/off setting: take the block
@@ -81,25 +121,32 @@ Bodies are plain text: HTML a member types shows as text; `http(s)` links become
 | Hide / show again | `community_comment_hide` · `_unhide` | `community comments hide <id>` · `unhide` | `POST /comments/{id}/hide` · `/unhide` |
 | Pin / unpin (top-level only) | `community_comment_pin` · `_unpin` | `community comments pin <id>` · `unpin` | `POST /comments/{id}/pin` · `/unpin` |
 | Delete (preview first) | `community_comment_delete` | `community comments delete <id> [--confirm tok]` | `DELETE /comments/{id}?dry_run=true` → `?confirm_token=` |
-| The report queue | `community_reports_list` | `community reports list --state open` | `GET /reports?state=open\|resolved\|all` |
+| The report queue (comments and members) | `community_reports_list` | `community reports list --state open` | `GET /reports?state=open\|resolved\|all` |
 | Resolve a report | `community_report_resolve` | `community reports resolve <id> --outcome hidden` | `POST /reports/{id}/resolve` `{outcome}` |
 | Stop a member commenting until a date | `community_ban_commenting` | `members ban-commenting <user_id> --until 2026-12-31 [--confirm tok]` | `PUT /bans/{member_user_id}?dry_run=true` `{until, reason}` |
 | Let them comment again | `community_unban_commenting` | `members unban-commenting <user_id>` | `DELETE /bans/{member_user_id}` |
 | Comment bans | `community_bans_list` | `community bans [--all]` | `GET /bans?active_only=` |
-| Who may comment | `community_settings_get` · `_set` | `community settings get` · `set --off` · `set --who groups --groups vip` | `GET` · `PUT /settings` |
+| Who may comment; follow + 1:1 on/off | `community_settings_get` · `_set` | `community settings get` · `set --off` · `set --who groups --groups vip` · `set --follows-dms on` | `GET` · `PUT /settings` |
+| Whom a member blocked, who blocked them | `community_member_blocks` | `community member-blocks <user_id>` | `GET /members/{member_user_id}/blocks` |
 
 **Chat:**
 
 | Do this | MCP | CLI | HTTP (`/api/v1/dashboard/community`) |
 |---|---|---|---|
 | Every room: name, open or not, time of the last message | `community_rooms_list` | `community rooms list` | `GET /rooms` |
-| Messages (any room, any status) | `community_messages_list` | `community messages list --room <id> --status hidden` | `GET /messages?room_id=&status=&member_user_id=&cursor=&limit=` |
+| Messages (group rooms, any status) | `community_messages_list` | `community messages list --room <id> --status hidden` | `GET /messages?room_id=&status=&member_user_id=&cursor=&limit=` |
 | Hide / show again | `community_message_hide` · `_unhide` | `community messages hide <id>` · `unhide` | `POST /messages/{id}/hide` · `/unhide` |
 | Delete (preview first) | `community_message_delete` | `community messages delete <id> [--confirm tok]` | `DELETE /messages/{id}?dry_run=true` → `?confirm_token=` |
 
 - **Resolving** closes every open report on that comment with one outcome: `dismissed`
   (nothing changes), `hidden`, `deleted` (the comment changes too), `banned` (records it;
   the ban is its own preview-then-confirm call).
+- **A member report** (`kind: "member"`) sits in the same queue: `comment_author` /
+  `reported_member_user_id` is the member reported; `message_id` + `body_when_reported` the
+  message it names, if any. Resolving closes every open report about that member; `hidden` /
+  `deleted` act on that message (422 `no_message_named` when it names none).
+- **1:1 messages are never listed for staff.** A 1:1 message opens to staff (read, hide,
+  delete) only once a member report names it.
 - A report keeps the comment **as it was when reported** (`body_when_reported`) beside
   `body_now`; `edited_since_report` tells you the author changed it.
 - Hiding or deleting a top-level comment takes its replies off the site with it.
@@ -111,11 +158,14 @@ Bodies are plain text: HTML a member types shows as text; `http(s)` links become
 ## Erase
 
 `members_erase` (see `members.md`) also removes what the member did here, in the same step:
-likes, reports they made, read marks, their comment ban, and comments nobody else replied to.
+likes, reports they made, read marks, their comment ban, comments nobody else replied to,
+their follows and blocks (both ways). Reports about them stay for staff, naming nobody.
 
 **Other members' replies stay.** A comment others replied to, and the member's chat messages,
 stay in place under **"Deleted account"** with a grey ghost, no link back to the member and
-their words replaced by "Comment removed" / "Message removed". Messages they had deleted, or
+their words replaced by "Comment removed" / "Message removed". In a 1:1 room the other member
+keeps the room with a "Deleted account" in it and cannot write there any more (409
+`member_gone`); the room goes when both are gone. Messages they had deleted, or
 that were hidden, go. When the last reply under such a comment goes, the empty comment goes
 with it. A report's kept copy of the comment is cleared.
 
@@ -125,6 +175,7 @@ removed; `kept_as_deleted_account.comments` / `.messages` stay without their aut
 
 ## Not in this version
 
-Private messages between two members, notification e-mails, emoji reactions, likes on
-comments, reporting a chat message, attachments and pre-moderation are not built. Do not
-promise them.
+Notification e-mails or pushes for new 1:1 messages, group 1:1 (more than two), emoji
+reactions, likes on comments, attachments, pre-moderation and follow / message buttons in the
+site's `<spideriq-community>` element are not built (the routes are; a site, a phone app or a
+React block calls them). Do not promise them.
