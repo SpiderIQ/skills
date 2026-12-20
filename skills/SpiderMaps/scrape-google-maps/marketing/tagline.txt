@@ -1,1 +1,1 @@
-SpiderMaps — business listings, reviews, maps metadata
+Find businesses on Google Maps, by text or around a point
