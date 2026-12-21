@@ -913,7 +913,7 @@ The choice depends on **who owns the Cloudflare zone for the domain**.
 | Path | When | DNS step |
 |---|---|---|
 | **A — In-account zone** | SpiderIQ owns the Cloudflare zone (rare — only for sub-domains of `spideriq.ai`-adjacent zones we manage) OR you've moved the customer's zone into the SpiderIQ Cloudflare account | `content_verify_domain` binds a Worker Route on the zone, after the TXT proof. No DNS change needed beyond pointing the domain at our nameservers. |
-| **B — CF-for-SaaS** | The customer owns their Cloudflare zone (most common path for client domains) | Customer adds a CNAME (`acme.com → <something>.spideriq.ai`). SpiderPublish registers the hostname with CF-for-SaaS, which negotiates the TLS cert + edge routing. |
+| **B — CF-for-SaaS** | The customer owns their Cloudflare zone, or uses any other DNS (most common path for client domains) | Customer adds a CNAME (`acme.com → sites.spideriq.ai`). SpiderPublish registers the hostname with CF-for-SaaS (the TLS cert), and after the TXT proof makes its own route `acme.com/*` to the sites. Without that route visitors get Cloudflare's 522. |
 
 **Don't register both for the same hostname.** It silently produces CF 522s (the edge can't decide which Worker to dispatch to). If you don't know which path applies, ask the SpiderIQ team — they own the call.
 
@@ -994,6 +994,8 @@ Not proven yet = HTTP 422 `{ is_verified: false, reason, expected: { type: "TXT"
 `content_add_domain` answering 409 with `expected` means another workspace added the domain without proving it: publish that TXT record, then add the domain again and it moves to you.
 
 Verification is idempotent — call it as often as needed until it succeeds.
+
+Once verified, `check_detail.reaches_site` says whether visitors reach the site (the `route` line in `check_detail.lines`, for a domain served through a custom hostname). `false` or `null` there means visitors get an error page: call `content_verify_domain` again, which makes a missing route.
 
 #### 5. (Optional) Set primary
 

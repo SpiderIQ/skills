@@ -338,19 +338,23 @@ methods:
 
   insertSection:
     description: >
-      Insert a component block into a page at a position. Position is
+      Insert, swap or remove ONE section of a page. Insert: component_slug at a position,
       "start" | "end" (default) | "before"/"after" (+ anchor_block_id) | an int.
+      Swap: component_slug + replace_block_id (same position). Remove: remove_block_id alone.
     guidance:
-      use: "add a marketplace/reusable component as a section on an existing page"
+      use: "add a section to an existing page, swap one for another, or take one off"
+      warn: "To change a section use replace_block_id. A plain insert leaves the old one, so the page has two."
       next: "previewPage to see it; publishPage -> deploySite to ship"
     http: POST /dashboard/content/pages/{page_id}/insert-section
     params:
       page_id:           { type: string,  required: true, description: 'UUID of the page.' }
-      component_slug:    { type: string,  required: true,  description: 'Slug of the component to insert' }
+      component_slug:    { type: string,  required: false, description: 'Slug of the component to insert or swap in. Required unless remove_block_id is set' }
       component_version: { type: string,  required: false }
       props:             { type: object,  required: false, description: 'Props passed to the component' }
-      position:          { type: string,  required: false, description: 'start | end | before | after | <int>' }
+      position:          { type: string,  required: false, description: 'start | end | before | after | <int>. Insert only' }
       anchor_block_id:   { type: string,  required: false, description: 'Required when position is before/after' }
+      replace_block_id:  { type: string,  required: false, description: 'Swap: id of the block the new section replaces' }
+      remove_block_id:   { type: string,  required: false, description: 'Remove: id of the block to take off. No component_slug' }
     response: { format: json }
 
   previewPage:

@@ -409,8 +409,8 @@ ends up worse than the template it skipped.
 |---|---|---|---|
 | "build me a site" | 1 | `content_list_site_templates` → `content_apply_site_template` | `listSiteTemplates` → `applySiteTemplate` |
 | "a landing / opt-in / thank-you / VSL / about / services / contact / pricing page" | 1 | `content_list_page_templates` → `content_apply_page_template` | `listPageTemplates` → `applyPageTemplate` |
-| "like that, but the pricing section should be a comparison table" (page you just applied) | 2 | apply, then `page_insert_section` | `insertSection` |
-| "the pricing section on my homepage should be a comparison table" (page ALREADY exists) | 2 | `page_insert_section` **directly** — do NOT list templates first | `insertSection` |
+| "like that, but the pricing section should be a comparison table" (page you just applied) | 2 | apply, then `page_insert_section` with `replace_block_id` | `insertSection` |
+| "the pricing section on my homepage should be a comparison table" (page ALREADY exists) | 2 | `page_insert_section` with `replace_block_id`, **directly** — do NOT list templates first | `insertSection` |
 | a page type no template covers | 3 | `content_list_marketplace_components` | `listMarketplaceComponents` |
 | genuinely nothing on the shelf | 4 | announce it, then `content_create_page` | `createPage` |
 

@@ -27,6 +27,21 @@ Find marketplace assets by intent (mood / palette / brand-fit / scene), then ins
 
 The classic flow `content_list_marketplace_components` filters by `category` (hero, features, pricing, …). The new `marketplace_search` filters by **what an agent actually wants** — "calm cinematic for a luxury hotel," "energetic conversion-focused for ecommerce" — across all 3 marketplace tables (bg-videos / components / site-templates) in one query.
 
+### Search by words
+
+Put what you need in `q`. The best match comes first:
+
+```
+marketplace_search(q = "pricing comparison table", limit = 5)
+# → pricing-comparison-table, content-comparison-table, pricing-3tier, ...
+```
+
+- **What it reads:** name, slug, tags, the axes, descriptions and `agent_meta` values. A row needs at least half of your words; more of them, and words in the name, rank higher. `featured` only breaks a tie.
+- **Zero results means nothing matches.** It never falls back to the featured list. Try fewer or other words before you write the section by hand.
+- **Start with `q` alone.** Filters (`mood`, `asset_types`, `vendor`, `agent_meta`, ...) combine with it and only narrow: a row with no axes yet is found by its words and lost to a `mood` filter.
+- **Collection kits** are searched too. They come back with `kind: "collection-kit"`, `vendor` and `version`; read one at `GET /api/v1/content/marketplace/collection-kits/{vendor}/{slug}`. Use `asset_types = ["component"]` to leave them out.
+- **CLI:** `spideriq marketplace search pricing comparison table --limit 5` · **HTTP:** `GET /api/v1/content/marketplace/search?q=pricing+comparison+table`. Repeat a parameter for each list value (`mood=calm&mood=bold`). At most 200 characters.
+
 ### Quick ask: "find a calm bg-video and use it as hero on the homepage"
 
 ```
@@ -218,13 +233,12 @@ Returns slug + name + version + props_schema + default_props + preview_thumbnail
 
 ```
 marketplace_search({
-  q: "exit-intent popup with email capture for a luxury hotel",
-  mood: "calm",
-  scene_type: "data-collection-form"
+  q: "exit-intent popup with email capture",
+  asset_types: ["component"]
 })
 ```
 
-`marketplace_search` cross-searches bg-videos / components / site-templates by AI-discovery axes: `mood` (calm, energetic, bold, …), `palette`, `brand_fit`, `scene_type`. Much smarter than category filters when the agent has a natural-language intent — picks `sys-popup-exit-intent` AND `sys-form-2step-optin` AND a calm-palette bg-video, not just one.
+`marketplace_search` ranks every asset type on your words (see [Search by words](#search-by-words)). Add an axis (`mood`, `palette`, `brand_fit`, `scene_type`) only to narrow a long list: it drops every row that has no value for that axis.
 
 #### 2. Inspect the component
 

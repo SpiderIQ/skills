@@ -298,7 +298,7 @@ content_update_page({
       id: "blk_custom",
       type: "component",
       component_slug: "sys-pretty-card",
-      data: { title: "Hello", body: "World" }
+      props: { title: "Hello", body: "World" }
     }
   ]
 })
@@ -412,6 +412,43 @@ Filter chain:
 
 Once you've found the right one, grab its `slug` and call `content_get_component_by_slug` for the full record.
 
+### Show a SpiderMedia gallery
+
+Pick a look, set `gallery` to the gallery's id or slug. Nothing else is needed.
+
+| Component | Pick it for |
+|---|---|
+| `gallery-masonry` | tall and wide photos mixed, none cropped: portfolio, salon work, interiors |
+| `gallery-grid` | even rows, cropped to 4:3: menu photos, products, before and after sets |
+| `gallery-carousel` | one sliding row where height is short: recent work, rooms, events |
+| `gallery-spotlight` | one large picture with small ones below: one property, room or project |
+
+```
+{ type: "component", component_slug: "gallery-masonry", props: { gallery: "summer-2026", cols: 3 } }
+```
+
+- `cols` is 2, 3 or 4 (not on spotlight). `lightbox: false` turns off the large view; spotlight always has it.
+- The gallery must be `public`, and belong to this site's workspace. A wrong or private one draws nothing, with no error.
+- A members-only picture shows blurred on a public page. The component does that; pass nothing extra.
+- Posts or other data instead of a gallery: use the `gallery` block with a data source.
+
+### Swap a section = one call
+
+"Make the pricing a comparison table" replaces a section. A plain insert leaves the old one and the
+page has two. Take the block's id from `content_get_page` (`blocks[].id`), then:
+
+```
+page_insert_section({ page_id, component_slug: "pricing-comparison-table",
+                      replace_block_id: "<id of the pricing block>", dry_run: true })
+// → preview.removed_block names what goes, blocks_count_after == blocks_count_before
+page_insert_section({ ...the same arguments, confirm_token })
+```
+
+- The new section takes the old one's position. `position` and `anchor_block_id` are refused (400).
+- The old section's props do not carry over: pass the `props` you want to keep.
+- **Remove a section:** `page_insert_section({ page_id, remove_block_id })`, with no `component_slug`.
+- A block id the page does not have is a 404. A `confirm_token` works only for the section it previewed.
+
 ### Components vs marketplace sections
 
 There's a related-but-distinct tool: `content_list_marketplace_components` returns components flagged for the marketplace UI (`marketplace_featured`, `marketplace_category`, with thumbnails). Different surface — marketplace is the "browse + insert into a page" UX, while `content_list_components` is the lower-level catalog.
@@ -451,7 +488,7 @@ When you insert a component into a page block, you can pin the version:
   type: "component",
   component_slug: "sys-hero-split",
   component_version: "1.1.0",       // pin; omit for latest published
-  data: { /* props per the schema */ }
+  props: { /* per the schema */ }
 }
 ```
 
@@ -461,7 +498,7 @@ Without `component_version`, the renderer uses latest published — meaning a fu
 
 Once you have the component record:
 
-- **Read `props_schema`** to know what `data: {...}` shape your `type: "component"` block should pass.
+- **Read `props_schema`** to know what `props: {...}` your `type: "component"` block should pass.
 - **Read `default_props`** for example values.
 - **Read `dependencies[]`** to know if the component is Tier 3 (needs allowlisted CDN libs). The renderer auto-injects from `content_cdn_allowlist`.
 - **Read `kind`** to know whether the component is `static` / `interactive` / `dynamic` / `extension` — affects hydration.
