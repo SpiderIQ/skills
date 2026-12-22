@@ -53,6 +53,23 @@ course_emails_set  { course_id, next_lesson: { enabled: false } }
 
 Sending one email's settings replaces that email's stored settings; the other is untouched. Placeholders: welcome `learner.first_name` `course.title` `course.url` `course.first_lesson_url` `course.lesson_count` · next_lesson `learner.first_name` `course.title` `course.url` `previous_lesson.title` `lesson.title` `lesson.url`; any other is a 422. Each is sent at most once (per learner, or per learner and lesson), after an invite is accepted.
 
+## In chat: the course lenses
+
+The same course as three lenses through the one lens door (`lenses.md`); a key needs `content:read`
+to open and `content:write` to save. Each instance is one course (`instance` = the course id).
+
+| Lens | Rows | What waits for the person |
+|---|---|---|
+| `course/outline` | `course`, `module/<id>`, `lesson/<slug>`, `quiz/<lesson slug>/<form id>` | a LIVE course or lesson leaving `published` (unpublish, schedule again, archive); archiving the course |
+| `course/learners` | one per learner, key = email in lower case; opened a page at a time (`params: {status}`) | every change: enroll or invite (a new row `<email>`), remove (`status: revoked`), let back in (`status: active`) |
+| `course/emails` | `welcome`, `next_lesson`: `enabled`, `subject`, `body` | switching a mail on, and any change to a mail that is on; a mail that is off saves at once |
+
+- Publishing is saved at once. The answer's `live_now` names the rows learners see now; `lens undo` puts the old values back at once.
+- A new lesson (`lesson/<new-slug>` with `title` and `module`) lands as a draft. A lesson delete archives it; undo brings it back.
+- A quiz row shows its questions, and its correct answers only to a `content:write` key (a `content:read` key gets `withheld`); change them in the form (`forms/form`).
+- Progress is read-only. Rows of `course/learners` are never deleted, and remove-and-block stays `course_enrollment_revoke` with `block: true`.
+- A save is not one transaction (`atomic: false`): if one row fails, the rows already written by that save are put back.
+
 ## Rules that bite
 
 - **DELETE archives.** `course_archive` and `course_lesson_archive` take the thing off every public surface and keep every learner's history. A module can be deleted only when empty; a quiz only before anyone attempted it (409 otherwise).

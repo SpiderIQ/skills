@@ -150,6 +150,60 @@ Nothing to set: the sitemap follows the listings. What it carries:
 Removing a page from the sitemap does not de-index it; a thin city page stays reachable by
 its links.
 
+#### On a domain your own app serves (a Next.js site)
+
+When the site's pages come from its own app (a startup's Next.js Worker) rather than our
+renderer, SpiderIQ still writes its `sitemap.xml`, `robots.txt` and `llms.txt` — in the app's
+addresses, on the app's domain. Three steps:
+
+1. **Add the domain as "served by your own app"**: dashboard **Domains ▸ Add domain ▸ Your own
+   app**, or `POST /api/v1/dashboard/content/domains/own-app {"domain": "thegusto.app"}`. Add the
+   TXT record it gives you (`_spideriq-verify.thegusto.app` = the token), then **Verify** (or
+   `POST /domains/thegusto.app/own-app/verify`). Nothing changes in Cloudflare: your app keeps
+   serving the domain. It counts toward the plan's domain limit. A domain already connected the
+   ordinary way must be removed first.
+2. **Tell us your addresses**: **Directory ▸ Settings ▸ Your app's addresses**, or
+   `PUT /api/v1/dashboard/content/directory/url-patterns`:
+
+   ```json
+   {"patterns": {"listing": "/l/{slug}-{public_id}", "category": "/c/{category}",
+                 "state": "/us/{state}", "city": "/us/{state}/{city}"}}
+   ```
+
+   | Placeholder | Writes | Kinds |
+   |---|---|---|
+   | `{slug}` | the listing slug | listing |
+   | `{public_id}` | the listing's permanent id — **required** in `listing` | listing |
+   | `{category}` | the category slug — required in `category` | all but state |
+   | `{state}` | the state, lower case (`il`) — required in `state` | listing, state, city |
+   | `{city}` | the city alone, as a web slug (`chicago`, `saint-jerome`) | listing, city |
+   | `{city_slug}` | our city slug (`chicago-il`) | listing, city |
+
+   Each pattern starts with `/`; `city` holds `{city}` or `{city_slug}`. A kind you leave out
+   is not listed. With no patterns set nothing changes anywhere.
+3. **Hand the three files to us** from your app, with your domain in `X-Content-Domain`
+   (a plain rewrite cannot add the header; a route handler can):
+
+   ```ts
+   // app/sitemap.xml/route.ts — same for /sitemap-[file].xml, /robots.txt, /llms.txt
+   export async function GET(req: Request) {
+     const path = new URL(req.url).pathname;               // /sitemap.xml, /sitemap-listings-1.xml, …
+     const r = await fetch(`https://spideriq.ai/api/v1/content${path}`,
+       { headers: { "X-Content-Domain": "thegusto.app" } });
+     return new Response(r.body, { status: r.status,
+       headers: { "Content-Type": r.headers.get("Content-Type") ?? "application/xml" } });
+   }
+   ```
+
+The sitemap then lists `https://thegusto.app/l/pure-fuego-b4pcc7k`, one per published listing,
+with your categories, states and cities (a city page with one listing is left out), and the
+45,000 split rules above. Your app must answer every address it is given: **we write the
+addresses, your routes serve them.** `llms.txt` gains a *Directory* section — categories with
+counts, states, the top 50 cities, in the same addresses, never every listing. Settings
+`extensions.llms_txt.directory_section = false` turns it off; a site SpiderIQ serves can turn it
+on with `true`. The domain is the site's main host for these files, and `X-Content-Domain`
+with it reads only **public** data: a member's session still has to belong to the site.
+
 #### 🔴 The rename is NOT atomic. Deploy in the same breath as the flip.
 
 `directory_base` is read from **two stores that propagate at different speeds**, and the gap

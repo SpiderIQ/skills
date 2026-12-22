@@ -17,6 +17,7 @@
 
 Base: `https://spideriq.ai/api/v1/dashboard/lenses` (or `/api/v1/dashboard/projects/{project_id}/lenses`).
 A name may hold a slash: `booking/services` is one lens. Site members: `members/*` (`members.md`).
+Courses: `course/outline`, `course/learners`, `course/emails` (`courses.md` § In chat).
 
 | Call | HTTP | MCP (`@spideriq/mcp`) | CLI |
 |---|---|---|---|
@@ -40,6 +41,8 @@ The `lens_*` tools are in `@spideriq/mcp` only. `@spideriq/mcp-publish` answers 
    Open those again, redo your change on them, save again. A save of other files from the same version succeeds.
 6. `lens history <name>` shows who saved (agent or person), when and what; `--from` gives the diff.
 7. `lens undo <name>` puts an older version back as a new version: nothing is lost.
+8. A save answered **202 with `pending`** was not written: the change waits for the person (`lens pending <name>`
+   lists it; only the person confirms it, from their own login). Tell them what waits and why (`ask_first`).
 
 ## Draft and direct
 
