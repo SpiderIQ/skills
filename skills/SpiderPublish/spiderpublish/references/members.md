@@ -37,6 +37,17 @@ identity world from dashboard users. One person on two sites is **two member row
 `invite`, `set_groups` and the profile schema act on the **bound site** (`spideriq.json`, or the
 `project` argument / `--project`). The rest name the site through the member's `link_id`.
 
+**The invite's `login_url`** must be an `https://` address on one of the site's **verified** domains,
+or the invite is refused (422, naming the domains) before anyone is added. Leave it out to invite
+without an email.
+
+**The mails members get are the site's own.** Reset password, sign-in link, sign-in code, the
+invites and the login-email notices carry the site's name, logo, colours and footer, and come from
+the site's name. Change their words and design like any site mail: `GET /api/v1/dashboard/content/emails`
+lists them (group "Sign-in and invites"), `PUT /emails/{kind}` saves, `PUT /emails/design` styles every
+mail. The link or code block cannot be removed, only its button's words; none of these mails can be
+turned off.
+
 **Ban has no end date.** A site ban lasts until `members_unban`; access ends within one session
 refresh (15 minutes at most) and the person's login on other sites is untouched. There is no
 `--until` — do not invent one by scheduling an unban unless the brand asks for exactly that.
