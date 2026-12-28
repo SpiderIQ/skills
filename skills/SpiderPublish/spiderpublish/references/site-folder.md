@@ -27,6 +27,24 @@
 
 Never write Liquid (`{{`, `{%`) in a section: it is refused. Colours come from `var(--primary)` and friends, never a hex.
 
+## Video
+
+A folder holds no video files. `PARTS.md` § Video lists the parts that take one, § Background clips the clips by
+slug; every clip is SpiderIQ's own, so it plays on the site. The folder's `docs/sections.md` § Video has the examples.
+
+| You want | Write |
+|---|---|
+| text over a background video | `<section use="hero-video-bg" video-url="<clip>" headline="…" cta-text="…" cta-path="…"/>` |
+| a clip behind the page, no text | `<section use="sys-bg-video" video-slug="<clip>" min-height-vh="60" overlay-opacity="0.3"/>` |
+| a video that plays as the visitor scrolls | `video_to_scroll_sequence` with the video's link and `frames_only: true` (CLI `spideriq video to-scroll-sequence --video-url … --frames-only`); it changes no page and answers `section`, the `sys-scroll-sequence` tag: put it on a folder page |
+
+- The save turns a clip's slug into its video. A slug that names no clip fails the check; its fix names the nearest clips.
+- A clip's GIF poster is never filled: give `poster-url` a light still picture of your own.
+- Never put HTML in a part's setting (`children-html` included). Other words over a video: `hero-video-bg`, or your
+  own section with `<video src="https://media.cdn.spideriq.ai/…" autoplay muted loop playsinline>` behind them.
+- Without `frames_only` the scroll tool writes a dashboard page, which the site records as an outside change. A key
+  made for one website may call it with `frames_only: true` only (else 403 `SITE_KEY_FRAMES_ONLY`).
+
 ## The tools
 
 With the SpiderIQ MCP, each step is one `site_*` tool: they are in `@spideriq/mcp` (not in

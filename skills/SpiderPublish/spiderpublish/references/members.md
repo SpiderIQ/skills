@@ -89,11 +89,52 @@ members_profile_set  link_id=… values={"tier":"Gold","city":null}   # admin-ed
 - Members edit their own values at **`https://<site>/members/profile`** (sign-in required; the page
   sends them to `/login` and back). Link to it from the site's nav — no page to build.
 
+### A gallery field
+
+A People custom field of type `gallery` holds pictures. Put it in the profile like any other field:
+
+- **The member fills it** on `/members/profile`: add (JPEG, PNG, WebP or GIF, 5 MB each, 24 at most), move, remove. The
+  first upload makes the gallery. Phone apps use `POST /content/members/profile/galleries/{key}/pictures` (multipart
+  `file`), `PUT …/order` with `{"asset_ids": [...]}` and `DELETE …/pictures/{asset_id}`.
+- **`visibility` decides who sees it.** `members` pictures are never in a visitor's page, `staff` ones never on the site.
+  A member's gallery is never in the keyless gallery read, also when the field is public.
+- **You can set it instead** (`members_profile_set values={"photos":"<gallery id>"}`) to one of your own galleries. The
+  member then sees it but cannot change it. A member's gallery cannot be given to another person (422).
+- Erasing the member deletes the gallery and its files; the preview counts them (`removes_galleries`,
+  `removes_gallery_pictures`).
+
 ## Sign-in summary
 
 Each member row carries `last_sign_in_at`, `last_device_family` (`iPhone`, `Android phone`,
 `Mac`, `Windows`, … `Other`) and `last_country` (two letters, or null). That is all: no IP
 address, user agent string or token is ever stored on the member row or returned by these routes.
+
+## A new member proves their email with a code
+
+On by default for every site. A member who joins with email + password gets **no session**
+until they type the 6-digit code the site emails them (the site's own brand, never SpiderIQ's).
+The code lasts 10 minutes; 3 wrong tries end it; a new one can be sent (the brick waits 30 s).
+A password sign-in of a login whose address is not proven yet sends a fresh code and answers
+the same way. Logins that existed before the switch, and Google, SSO, sign-in links, sign-in
+codes and invite links, count as proven: they are never asked.
+
+```
+# HTTP: GET /api/v1/dashboard/members/email-check            -> {enabled}
+# HTTP: PUT /api/v1/dashboard/members/email-check {enabled}  -> {enabled, was}
+#   members:write + a brand admin (the same as the members wall); audited.
+```
+
+What a sign-up form sees (the `<spideriq-auth>` brick v0.8.0 does all of this):
+
+| Call | Answer when the code is owed | Then |
+|---|---|---|
+| `POST /api/auth/sign-up/email` | 200 `{code: "email_code_required", message}`, no cookie | show the code step |
+| `POST /api/auth/sign-in/email` (right password, unproven) | 403 `{code: "email_code_required"}` | show the code step |
+| `POST /api/auth/email-otp/verify-email {email, otp}` | 200 + the member cookie | signed in |
+| `POST /api/auth/email-otp/send-verification-otp {email, type: "email-verification"}` | 200 `{success: true}`, whoever asks | a new code |
+
+A wrong password stays the usual 401, and "send a new code" answers the same for any
+address, so neither says whether an account exists. Off = sign-up signs in at once, as before.
 
 ## Phone app sign-in
 
@@ -119,6 +160,75 @@ spideriq members phone-apps get --project <project_id>
   login, removal from the site or the site's absolute session length end it too.
 - A redirect that is not exactly `<listed scheme>://member-sign-in`, a missing challenge or `plain` is
   refused on the page; nothing is ever sent to an unlisted app.
+
+## Sign-in on your own app's domain
+
+A startup whose own app serves its domain (a Next.js site on a domain added "served by your own
+app") can have the whole member sign-in there: password-reset links, sign-in links, invites and
+Google sign-in come back to that domain instead of a SpiderIQ-served one. Off by default.
+
+```
+# HTTP: PUT /api/v1/dashboard/content/domains/{domain}/own-app/member-pages {on: true|false}
+#   200 the domain, with serves_member_pages and member_page_check · 404 no own-app domain by that
+#   name on this website · 409 its TXT record is not verified yet · 422 a page did not answer
+#   (detail + member_page_check name each one; nothing changes). Dashboard: Domains → the domain.
+```
+
+Your app must answer, on that domain, every page a member link lands on. Turning it on fetches
+each one first (GET, no redirect followed):
+
+| Path | Used by | Answers when |
+|---|---|---|
+| `/reset-password?token=…` | the password-reset mail | status below 400 |
+| `/login` | the lens invite; the log-in fallback | status below 400 |
+| every published log-in and sign-up page of the site (`/<slug>`, with `?invite=…`) | invites | status below 400 |
+| `/api/auth/*` relayed to `https://spideriq.ai/api/v1/content/members/auth/*` with `X-Content-Domain: <domain>` | sign-in posts, the sign-in link (`/api/auth/magic-link/verify?…`), Google's return (`/api/auth/sso/callback/<website_id>::google`) | `/api/auth/get-session` is 200 JSON |
+
+- Which host a link names: the one the member asked on, then the own-app domain with this switch
+  on, then the primary, then the site's own `*.sites.spideriq.ai` host. An invite (nobody asked)
+  goes to the own-app domain. Another website's domain, or an unverified one, is never picked.
+- **Google**: the address to add in the site's own Google project, under Authorized redirect URIs,
+  is `https://<domain>/api/auth/sso/callback/<website_id>::google` (Users → Authentication lists it
+  once the switch is on). Each site has its own Google project; SpiderIQ never changes it.
+- **Sign-in limits**: relay with the website's `external` key (`X-Content-Key`) and the visitor's
+  own address in `X-SpiderIQ-Visitor-IP`; each visitor then has their own limit. The key must be
+  tied to this website: a key of another website, or of none, vouches for nothing (every visitor
+  shares the site's one limit). One key's sign-in writes are capped at 120 a minute over all its
+  visitors (429 past it, 503 when it cannot be counted). Never send a `site` key from your app.
+
+## Sign in with Apple — the site's own Apple account
+
+A site offers "Sign in with Apple" through **its own** Apple developer account: never a SpiderIQ
+Apple app, never a SpiderIQ page between. The owner makes a Services ID and a Sign in with Apple
+key at Apple and enters four values in the dashboard (Users → Authentication), or over HTTP:
+
+```
+GET    /api/v1/dashboard/apple-sign-in   (members:read)  → {apple: {services_id, team_id, key_id, has_private_key, complete, updated_at} | null, setup}
+PUT    /api/v1/dashboard/apple-sign-in   (members:write) {services_id, team_id, key_id, private_key?}  → same shape
+DELETE /api/v1/dashboard/apple-sign-in   (members:write) → 204 · 404 when not set up
+```
+
+- `private_key` is the `.p8` file's text. It is checked (a real ES256 key) and stored like the
+  Google secret: never answered, never logged. Leave it out on a later save to keep the saved key.
+  A bad value is 400 with a plain reason; a bad shape is 422.
+- `setup` is what the owner enters back at Apple: `domains` and `return_urls`
+  (`https://<host>/api/auth/oauth2/callback/apple`, one per verified site host) and `notices_url`
+  (`https://spideriq.ai/api/v1/content/members/apple/notices/<project_id>`, Apple's
+  Server-to-Server Notification Endpoint). Connect a new domain → add its return URL at Apple.
+- Apple shows on the site's login page (`sso/providers` lists `{id: "apple"}`) only once the values
+  are `complete`; the login brick and the `auth-login` component need no change. A site without
+  them works exactly as before, and its Apple return is refused.
+- The same join rules as Google: auto-provision is off by default (only invited people get in);
+  banned or erased members are refused. A new member's name is Apple's name, else the email's
+  part before `@`; a returning member's name is never overwritten. An `@privaterelay.appleid.com`
+  address is a normal email.
+- Apple's notices: a member who stops using Apple with the site, or deletes their Apple account,
+  loses the Apple link and is signed out on that site, phones included. Email-forwarding changes
+  are only logged. The notice must be signed by Apple for that site's Services ID (or one of its
+  phone apps' bundle IDs): 200 verified · 400 not Apple's · 503 not set up or Apple's keys
+  unreachable (Apple retries).
+- Phone apps get Apple through the site's sign-in page (§ Phone app sign-in). A native iOS Apple
+  button is not built: it needs a route that trades Apple's identity token.
 
 ## The members lenses — the roster, groups, profile fields and page access as tables
 
@@ -147,6 +257,15 @@ spideriq lens history members/members --project <site>       # who, when, old ->
 - `members/members` is **not one transaction** (`"atomic": false` in the answer): a failed write puts
   the earlier ones back, and a 502 says what could not be.
 - "Who joined this week": open `members/members` and read `joined`.
+- **Deletes from an agent are held, and nothing is deleted.** In `members/groups` and
+  `members/profile-fields` a delete from an agent key comes back in `pending_deletes`: these
+  lenses keep no pending changes (`lens pending` lists nothing), so tell the person and let them
+  delete it from their own login. A person's delete applies at once. `members/members` and
+  `members/page-access` never delete a line (409 `lens.delete_forbidden`).
+- **Undo a delete**: `spideriq lens undo members/groups --key <slug>` (or `lens_undo`) brings the
+  line back with its editable values. `not_restored` lists what did not come back, for a group
+  `needs_approval` on and `owners_can_give`, `is_staff`, `public_profile` off: set them again.
+  A group whose members a rule picks cannot come back this way (422 `lens.undo_refused`).
 
 ---
 
@@ -195,6 +314,8 @@ the brand runs. Other sites keep the member; `user_deleted` is true only when no
 login any more. Refusals: 410 token expired · 409 already used or the account changed · 403 a
 token not this member's · 422 an unknown body field · **503 the members service could not delete
 the login — nothing was removed**, try again.
+A member who signed in with Apple: the site also tells Apple to end its link (Apple's revoke). A
+failed revoke is tried again, 8 tries over a little more than two days; it never holds up or undoes the delete.
 
 ### People on this site — `GET /people?search=&cursor=&limit=`
 

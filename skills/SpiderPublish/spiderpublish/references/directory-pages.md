@@ -90,6 +90,31 @@ touch IDAP at request time**. Consequences you must design around:
   re-import can overwrite an editorial fix.
 - **Re-import never removes anything** unless you ask it to. See *Staleness*, below.
 
+### A gallery on a listing
+
+🔴 **An upsert replaces the whole listing.** Every field you leave out is cleared (city, phone, address,
+description, `data`, …), except `gallery_id` and `source_job_id`, and a missing `status` publishes it. So read
+the listing first and send ALL of it back, with `gallery_id` added:
+
+```
+gallery_list                                   # pick a PUBLIC gallery; copy its id
+directory_list_listings(category_slug="plumbers", q="Joe's", fields="full")   # add status="draft" for a draft
+# take that listing as it is, add gallery_id, and send every field back:
+directory_upsert_listing(category_slug="plumbers", slug="joe", name="Joe's", city="Austin", phone="…",
+                         address="…", description="…", data={…}, status="published", gallery_id="<id>")
+```
+
+The listing's page then shows its pictures. CLI: `spideriq directory listings upsert plumbers --file joe.json --gallery <id>`,
+where `joe.json` holds the whole listing as you read it.
+
+- `gallery_id: null` takes it off. Left out, the listing keeps the one it has.
+- **422** for a gallery that is unknown, deleted, private, a member's own, or of another workspace. A gallery deleted
+  or made private later shows as nothing, never as an error.
+- The bulk upsert and the IDAP import never set or clear it: set it listing by listing, a re-import keeps it.
+- A gallery of another site of the same workspace is accepted, but that page shows nothing from it.
+- A site that saved its own `templates/directory-listing.liquid` keeps that page. Add the pictures to it with
+  `{% assign g = listing.gallery_id | media_gallery %}{% gallery_layout items: g, layout: 'grid' %}` and deploy.
+
 ---
 
 ## Build one
@@ -203,6 +228,9 @@ counts, states, the top 50 cities, in the same addresses, never every listing. S
 `extensions.llms_txt.directory_section = false` turns it off; a site SpiderIQ serves can turn it
 on with `true`. The domain is the site's main host for these files, and `X-Content-Domain`
 with it reads only **public** data: a member's session still has to belong to the site.
+It is also the site's **one indexable host**: its sitemap lists your home page and the
+directory even when the SpiderIQ site is noindex, its `llms.txt` holds only those (no pages,
+posts or docs, no `llms-full.txt`), and the SpiderIQ host's sitemap stays empty.
 
 #### 🔴 The rename is NOT atomic. Deploy in the same breath as the flip.
 
@@ -707,6 +735,39 @@ serves the display fields, trimmed, never refused.
 
 ---
 
+## The directory lens — change listings by hand, with history and undo
+
+Two lenses through the one lens door (`lenses.md`): **`directory/listings`** (a table, key
+`public_id`) and **`directory/categories`** (key the category slug). The instance is the website
+(project); a key reaches only its own website's listings.
+
+```
+spideriq lens open directory/listings --param city=Houston --param status=published
+spideriq lens save directory/listings \
+  --base '{"bk7q2xd":{"phone":"+1 713 555 0199"}}' \
+  --changes '[{"key":"bk7q2xd","values":{"phone":"+1 713 555 0100"}}]'   # base = what you read
+spideriq lens history directory/listings          # who changed what, old → new
+spideriq lens undo directory/listings --key bk7q2xd
+```
+
+- **Pages of 200**, ordered by `public_id`; follow `next_cursor` (`--cursor`, same `--param`s). Filters: `category`, `city`,
+  `state`, `status`, `search`, `business_status`. `raw` (the provider's record) comes only with
+  `with_raw: true`.
+- **One save is one transaction** (up to 1,000 rows): one bad row and nothing is written.
+- **`hours`, `seo` and `custom` are JSON text**; `latitude`, `longitude` and `rating` are numbers
+  as text. Send them back the way you read them.
+- **An edit survives the next import.** A field changed through the lens is marked; the IDAP import
+  keeps it and writes one history line, `import skipped <field>: edited`. Undo clears the mark and
+  the next import writes the field again.
+- **A new slug keeps the old address.** The old `/{base}/{category}/{city}/{slug}` answers a 301 to
+  the new one. The `/l/{words}-{public_id}` address never changed.
+- **A whole filtered set** (e.g. archive every closed store in Houston): save with the key
+  `filter:<params, URL-encoded>`, base `{that key: {}}`, values `{"status": …}` or `delete`.
+  The answer is the count, and it waits until the person says yes (`pending`). Nothing is
+  written before that. Up to 10,000 rows.
+- **An agent's delete waits for the person**; a person's delete is written, and undo brings the
+  whole listing back (same `public_id`).
+
 ## Verify
 
 ```
@@ -731,7 +792,8 @@ content_visual_check({page_url: "https://<tenant>/directory/plumbers/miami-flori
 - **Do not use `city` (substring) to mean one town.** Use `city_exact` with `state`.
 - **Do not offer `external_id` or `on_conflict`.** Neither exists at any layer.
 - **Do not promise a slug will follow a rename.** An imported listing's slug is set once; build
-  addresses that must survive from `public_id`.
+  addresses that must survive from `public_id`. A slug changed through the directory lens keeps
+  its old address as a 301.
 - **Do not run a real import before its `dry_run`** when the category already holds bulk-upserted
   rows: a `collided` business is not written.
 - **Do not offer `directory_archive_listing`.** It is not a tool. Archive with

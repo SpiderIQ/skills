@@ -320,6 +320,7 @@ The user names ONE noun. That noun tells you which reference AND which package:
 | **site members, sign-in, ban, erase, member profile, "My profile"** | skill methods `listMembers` … `eraseMember` · HTTP · CLI `spideriq members` · MCP: **kitchen sink only** | `references/members.md` |
 | **comments, likes, member chat rooms, reports, comment bans, who may comment** | skill methods `listComments` … `setCommunitySettings` (default website) · HTTP · CLI `spideriq community` · MCP: **kitchen sink only** | `references/community.md` |
 | **course, online course, lessons, quiz, enroll learners** | HTTP · CLI `spideriq content courses` · MCP: **kitchen sink only** | `references/courses.md` |
+| **the emails a site sends (welcome, next lesson, sign-in), email design** | HTTP · CLI `spideriq content emails` · MCP: **kitchen sink only** | `references/site-emails.md` |
 | agent, chatbot, AI assistant | `agent_flow` in default+ | `references/agent-embed.md` |
 | domain, DNS, go live | any universe | `references/content.md` |
 | **workspace, client, agency, multi-tenant, "wrong site"** | config, not tools | `references/multi-workspace-setup.md` |
@@ -484,6 +485,7 @@ is pending* invents a blocker. See the hard gate above.
 | Manage a site's members — approve, invite, ban (preview → confirm), erase, set which profile fields members see and edit | `members_list`→`members_approve` · `members_ban`(dry_run)→`members_ban`(confirm_token) · `members_profile_schema_set` | `references/members.md` |
 | Moderate a site's comments and chat — work the report queue, hide / pin / delete (preview → confirm), stop a member commenting and chatting until a date | `community_reports_list`→`community_report_resolve` · `community_ban_commenting`(dry_run)→(confirm_token) | `references/community.md` |
 | Build an online course — modules, lessons, a quiz, publish the course page, enroll a CRM person (lessons open by enrollment) | `course_create`→`course_module_create`→`course_lesson_create`(status=published)→`course_quiz_create`→`course_publish` · `course_enroll_by_email` / `course_enrollment_grant` · `course_funnel_create` (free) · `course_emails_set` | `references/courses.md` |
+| Design the emails a site sends | `site_email_design_get`→`site_email_get`→`site_email_preview`→`site_email_update`→`site_email_test_send` | `references/site-emails.md` |
 | **Design the newsroom PAGE** — compose the press components, pick 1 of 6 `newsroom*` starters (the release list self-binds to `press`) | `listSiteTemplates`→`applySiteTemplate`(`newsroom-minimal`\|`-startup-dark`\|`-startup-light`\|`-corporate`\|`-agency`) · or `createPage`→`insertSection`(`sys-press-releases`·`sys-press-kit`·`sys-press-marquee`) — a `featured`/`grid` release index needs `createPage(blocks=[{layout:…}])`, NOT `insertSection` | `references/press-page-design.md` |
 | Define a custom content type + fill it (case studies, team, FAQs, products) | `createCollection`→`bulkCreateCollectionRecords`→`updateCollectionRecord`(publish)→`updateCollection`(is_public) | `references/collections.md` |
 | Edit header/footer nav | `getNavigation` · `updateNavigation` | `references/content.md` |

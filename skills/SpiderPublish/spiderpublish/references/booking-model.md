@@ -26,7 +26,7 @@ One row per form / booking / funnel / commerce flow. Key columns:
 | `flow_id` | UUID | Canonical handle. Use this in every URL + tool call. |
 | `kind` | text | `'form' | 'booking' | 'funnel' | 'commerce'`. Discriminator — every tool must branch on it. |
 | `name` | text | Display name. Shown on the dashboard list + as `<title>` on `/f/<id>` chrome (when settings.SEO defaults apply). |
-| `business_id` | UUID | FK → `businesses`. For `kind='form'`, the backend resolves a per-tenant sentinel business — pass nothing. For `kind='booking'`, your tenant's main business. |
+| `business_id` | UUID | FK → `businesses`. For `kind='form'`, the backend resolves a per-tenant sentinel business — pass nothing. For `kind='booking'`, the website's own business (`POST /booking/setup` makes it). |
 | `status` | text | `'draft' | 'active' | 'paused' | 'archived'`. `/f/<id>` 404s unless status is `'active'`: `form_publish` / `booking_flow_publish` set it, and unpublishing (`form_unpublish`, or `POST /flows/{flow_id}/unpublish` for a booking flow) makes it `'paused'`. `booking_flow_update` cannot change it. |
 | `flow` | JSONB | The flow document — see "Flow JSONB shape" below. |
 | `schema` | JSONB | Reserved for per-flow schema overrides (rarely used). |
@@ -94,6 +94,8 @@ Forms and bookings share infrastructure (auth, sessions, submission persistence,
 
 Everything is per **website (project)**: services, tables and lanes, hours, bookings. One website never sees another's. Name the website with `X-Project-Id` (CLI/MCP: the bound project); without it the workspace's default project is used.
 
+**The quick way: start from the kind of business.** `GET /api/v1/dashboard/booking/setup` lists the kinds (`solo` · `sales_team` · `restaurant` · `groomer` · `range_trainer`) and what each makes. `POST /api/v1/dashboard/booking/setup` `{kind, currency?, timezone?, business_name?, party_min?, party_max?}` makes, in one go, the website's **own** business (from Settings › Account; `business_name` only when the website has no name), the kind's starter services (no price until you set one) and tables or lanes, opening hours when the website has none, and a **draft** flow. One setup per website: a second answers 409 `booking_exists` with its `flow_id`. A booking never takes a business row from lead data. Rename that business with `PATCH /api/v1/dashboard/booking/setup/business` `{name}`. The dashboard does the same at Booking › Set up booking. Then set prices and publish (step 5). By hand, the steps are:
+
 1. **Opening hours and timezone**: `PATCH /api/v1/dashboard/booking/settings`. Without hours nothing can be booked (`reason: no_business_hours`).
 
 ```json
@@ -116,6 +118,10 @@ A missing weekday is closed. A window that closes at or before it opens runs int
 3. **Tables, lanes, rooms** (only when a service needs them): `POST /api/v1/dashboard/booking/resources` `{kind, name, quantity, capacity}`. A table is picked by party size (`capacity` ≥ party); `quantity: 3` is three of them.
 4. **Staff** (only when customers book a person, below).
 5. **Publish**: `booking_flow_publish({flow_id})` → `confirm_token` → call again with it.
+
+**Each service has its own page** at `/services/<slug>` on the website (`slug` is made from the name; set it on `service_create`/`PATCH /booking/services/{id}`). It shows the picture, length, price, description and who does it, and a Book link that opens the booking with that service chosen. The data is public: `GET /api/v1/content/booking/services[/{slug}]` (the website from the domain). A switched-off or deleted service answers 404, and the path then serves the CMS page of the same address if there is one.
+
+**A booking by hand** (a phone booking): `POST /api/v1/dashboard/booking/bookings` `{flow_id, service_id?, staff_id?, party_size?, slot_start, customer: {name, email?, phone?}, note?, notify}` on a **published** flow. It takes the same free times a visitor sees (`409 slot_taken` when one was just taken) and is confirmed at once, even with a person who asks first. With `notify` and an email, the customer gets the confirmation and the change-my-booking link; they are not made a member.
 
 ### The visitor's path (all public, no token)
 
@@ -197,9 +203,9 @@ A staff member is a **site member**, of a member type with `is_staff` on, whom t
 
 `booking_staff_update` changes only what is sent; a list replaces the old one. `booking_staff_remove` previews first (`confirm_token`), keeps the membership and the bookings, and adding the person again brings their hours back. CLI: `spideriq booking staff list|get|add|update|remove`. One person who works for several websites of the same workspace has one day: a booking on one closes that time on the others.
 
-On the website the person has `/members/bookings` (answer requests, see what is coming), `/members/booked-by-me` (their own bookings as a customer), `/members/hours` and `/members/services`. Staff pick their own services only when `staff.choose_own_services` is on in the booking settings (off by default).
+On the website the person has `/members/bookings` (answer requests, see what is coming), `/members/booked-by-me` (their own bookings as a customer), `/members/hours` and `/members/services`. Staff pick their own services, and turn their own "Ask me first" (`accepts_requests`) on or off, only when `staff.choose_own_services` is on in the booking settings (off by default; the dashboard switch reads "Staff pick their own services and their own 'Ask me first'"). The business can set both either way.
 
-**Public page.** `{site}/people/<member_link_id>` shows a staff member, with their services, to anyone only when BOTH are on: the business's **Public page** switch on their member type (`public_profile`, off by default) and the person's own **Show my public page** (`show_public_page`, on by default, on `/members/hours`). Only the person changes theirs; the business cannot. Either off = 404. `booking_staff_get` returns both (`public_pages_on`, `show_public_page`). A link that books someone: `/f/<flow_id>?service=<service_id>&staff=<staff_id>`.
+**Public page.** `{site}/members/<member_link_id>` shows a staff member, with their services, to anyone only when BOTH are on: the business's **Public page** switch on their member type (`public_profile`, off by default) and the person's own **Show my public page** (`show_public_page`, on by default, on `/members/hours`). Only the person changes theirs; the business cannot. Either off = 404. `booking_staff_get` returns both (`public_pages_on`, `show_public_page`). A link that books someone: `/f/<flow_id>?service=<service_id>&staff=<staff_id>`.
 
 ### Requests — a person who approves
 
