@@ -81,6 +81,10 @@ The `_aliases` map (e.g. `{"title": "headline"}`) catches the most-common typos 
 
 #### 2. Create the page (draft)
 
+**You do not have to start blank.** `content_create_page({ title, template: "landing", starter: true })` (no `blocks`) creates the page with its template's working starter blocks: a hero, a features grid and a call to action (`landing` adds an FAQ; `dynamic_landing` gets features + FAQ, because its template draws its own personalised hero and CTA). Edit the copy with `content_update_page`. Templates with a starter: `default`, `blank`, `landing`, `dynamic_landing`. Leave `starter` out and the page starts empty, as before. `starter` with `blocks`, on a folder, or on another template is a 422 that names the templates that have one.
+
+**Read the reply's `warnings`.** The page is saved exactly as you sent it. If its text reads as garbled UTF-8, for example "ΓÇö" for "—" or "├▒" for "ñ" (text that went through a Windows console), each sequence is named there with the character it was. Re-send the text as UTF-8.
+
 ```
 content_create_page({
   title: "Build conversational forms with SpiderPublish",
@@ -1094,7 +1098,9 @@ Per-page SEO (`seo_title`, `seo_description`, `canonical_url`) lives on the page
 2. content_update_settings           — preview, then apply with confirm_token
 ```
 
-**No deploy.** Every settings field, `custom_head_scripts` and `custom_footer_scripts` included, is read when a page is served. Allow about 60 s for the edge cache.
+**No deploy — and no staging: a save changes the live site for every visitor.** Every settings field, `custom_head_scripts` and `custom_footer_scripts` included, is read when a page is served. Allow about 60 s for the edge cache. A preview deploy does not hold a settings change back, so do not try a palette on a customer's site to "see it on the preview": the public site changes too. The reply says `LIVE NOW`; `pending_deploy` is `true` only when you changed `site_name` (the site name in the page's JSON-LD schema waits for `content_deploy_site_production`; pages show the new name at once) or the site has never been deployed.
+
+**Head code must close.** `custom_head_scripts` is printed into `<head>` as it is. Several `<style>` and `<script>` blocks, in any order, are fine. A `<style>`, `<script>`, `<noscript>` or `<!--` comment that is never closed would swallow the rest of every page, and an `<html>`, `<head>` or `<body>` tag of its own breaks the page around it: the save (and its `dry_run`) answers 422 naming the problem, and nothing is stored.
 
 #### 1. Get current settings
 

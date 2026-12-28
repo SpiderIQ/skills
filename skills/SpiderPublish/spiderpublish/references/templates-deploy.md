@@ -512,7 +512,7 @@ Let the token expire (5 minutes — the deploy pipeline TTL is short). The previ
 ### Steps — typical "share for sign-off" flow
 
 ```
-1. (make whatever STORE edits — pages, components, settings)
+1. (make whatever STORE edits — pages, components; a settings save is live at once, preview or not)
 2. content_deploy_readiness()                       — confirm no blocking issues
 3. content_deploy_site_preview()                     — get preview_url + confirm_token
 4. (send preview_url to the client / stakeholder)
@@ -547,12 +547,12 @@ Everything in STORE that WOULD land in production:
 - Latest published page versions (drafts NOT included unless previously published)
 - Latest published component versions
 - Current theme tokens + template Liquid files
-- Current `content_settings` (SEO defaults, brand colors, analytics tags)
 - Current `content_domains` config (but the preview URL is `preview-<token>.sites.spideriq.ai`, NOT the primary domain)
 
 What does NOT differ between preview and production:
 
 - DB rows (both read from the same `content_pages` / `content_components` tables)
+- `content_settings` (brand colours, fonts, logos, SEO defaults, analytics tags): both read the same row on every page view, so a settings save is already on production before any deploy. A preview cannot stage a settings change.
 - API endpoints (forms POST to the same `/api/v1/booking/<id>/submit`)
 - Tenant data (form responses, IDAP records — same tables)
 
