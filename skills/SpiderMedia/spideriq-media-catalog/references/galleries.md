@@ -78,9 +78,18 @@ Do not repeat a write because the site still shows the old order.
 
 ## Showing a gallery on a page
 
-The website gallery block (a SpiderPublish component that takes a gallery slug)
-is **coming in a later SpiderPublish update**. Until it ships, a website reads
-the keyless JSON above.
+The gallery must be `public`. Then, with the **spiderpublish** skill:
+
+| Where | How |
+|---|---|
+| A page | a gallery component (`gallery-grid`, `-masonry`, `-carousel`, `-spotlight`) with `props.gallery` = id or slug |
+| A collection record | a field of type `gallery` |
+| A directory listing | `directory_upsert_listing` with `gallery_id` |
+| A person in the CRM | a custom field of type `gallery` |
+
+A site member can also have a gallery of their own, filled on their profile page. It
+carries `metadata.member`, is never in the keyless read, and cannot be put anywhere else.
+Leave it to the member.
 
 ## Errors
 

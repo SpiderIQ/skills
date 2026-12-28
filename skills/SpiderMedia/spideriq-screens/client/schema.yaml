@@ -1,0 +1,124 @@
+# spideriq-screens — API surface + envelope contract
+# The three reads of the screens library. Sending is a multipart upload of a local
+# file, which this schema cannot carry: SKILL.md routes it to MCP screens_submit and
+# to the CLI (spideriq screens submit), which also check the card before it leaves.
+
+name: spideriq-screens
+version: "0.1.0"
+description: >
+  Find real screens of rival apps before you design one. Search the shared screens
+  library by screen type, app, kind of business, what a screen asks for, a UI
+  element, the block that builds it, or words; read one screen's whole card; list
+  the 139 screen types with their counts. Every screen has its picture, its inputs
+  with their kinds, its buttons and a short description. Agent-friendly
+  ?format=yaml|md on every read.
+category: data-collection
+base_url: /api/v1/screens
+upstream:
+  base_url: https://spideriq.ai/api/v1  # Option C direct (cut-over)
+auth:
+  type: pat
+  header: Authorization
+  prefix: Bearer
+  env_var: SPIDERIQ_PAT
+defaults:
+  format: yaml
+  timeout_ms: 30000
+requires_brand: true
+triggers:
+  - rival screens
+  - competitor screens
+  - reference screens
+  - app screenshots
+  - screen library
+  - screens library
+  - how do other apps do this
+  - design a screen
+  - design a signup
+  - design a login
+  - booking form fields
+  - onboarding examples
+  - paywall examples
+  - ui inspiration
+  - design reference
+  - share screenshots
+  - send screens
+
+guidance:
+  use: >
+    Before you design or change a screen: name its type, look at what at least 3
+    rival apps ask for and show there, and find the block that builds it.
+  not:
+    - "spideriq-media-catalog -> a brand's OWN pictures and galleries"
+    - "generate-media -> make a new picture"
+    - "spiderpublish -> build and publish the page once the design is decided"
+    - "MCP screens_submit / CLI spideriq screens submit -> send screens; this schema only reads"
+  intent_aliases: ["q", "query", "search_query"]
+  pitfalls:
+    - "type takes an id from listScreenTypes. An unknown id is refused with did_you_mean; free words go in q."
+    - "Different filters narrow (AND); several values of one filter widen (ANY)."
+    - "One app can fill the first page: use limit 50 and count apps, not screens."
+    - "app is the package or the domain (com.opentable, resy.com), never the app's name."
+    - "Never copy a rival's look, words, logo or pictures; cite the screen id beside every claim."
+
+methods:
+  searchScreens:
+    description: >
+      Search the library. Different filters are AND-combined; several values of one
+      filter match ANY. Each item is a whole card: id, type, title, app, path, asks
+      (label, kind, required), actions, description, elements, blocks, picture and
+      srcset.
+    guidance:
+      use: "find how other apps do a screen, or which fields they ask for"
+      next: "getScreen for one card; compare the asks of at least 3 apps before you design"
+      warn: "limit is 1-50. One app can fill the first page, so count the apps."
+      telemetry_signal_default: "warm"
+    http: GET /search
+    params:
+      q:           { type: string,  required: false, description: 'Any of these words, in the title, description, input labels, buttons, app name or the words on the screen (<=200 chars)' }
+      type:        { type: array,   required: false, description: 'Screen type ids from listScreenTypes, e.g. login. Also matches also_types' }
+      group:       { type: array,   required: false, description: 'Type groups: restaurant, c1 … c13, c5a, c5b' }
+      app:         { type: array,   required: false, description: 'App package or website domain, e.g. com.opentable, resy.com' }
+      business:    { type: array,   required: false, description: 'Kind of business, e.g. restaurant' }
+      platform:    { type: array,   required: false, description: 'android | ios | web | web-mobile' }
+      side:        { type: array,   required: false, description: 'Who uses the screen: owner | guest | staff' }
+      mode:        { type: array,   required: false, description: 'guest | signed_in' }
+      asks:        { type: array,   required: false, description: 'The screen has an input of this kind: text email phone number date time duration choice multi-choice toggle money address photo file password code search rating info' }
+      element:     { type: array,   required: false, description: 'A UI element on the screen, e.g. calendar, bottom-sheet' }
+      block:       { type: array,   required: false, description: 'Slug of the block that builds it' }
+      flow:        { type: string,  required: false, description: 'One flow id; its screens come in step order' }
+      swept_after: { type: string,  required: false, description: 'Captured after this day, YYYY-MM-DD' }
+      own:         { type: string,  required: false, description: 'Whose screens: ours (our own apps) | rivals | both (default)' }
+      limit:       { type: integer, required: false, description: 'Page size 1-50 (default 20)' }
+      offset:      { type: integer, required: false, description: 'Pagination offset (default 0)' }
+      format:      { type: string,  required: false, description: 'json (default) | yaml | md' }
+    response: { format: json }
+
+  getScreen:
+    description: >
+      One approved screen by its id: the whole card with its picture and srcset, the
+      screen before it (from) and the words on it (text). 404 when there is none.
+    guidance:
+      use: "read one screen in full, or check that a cited id is real"
+      warn: "the id holds a slash (<run>/<slug>); pass it as it is."
+      telemetry_signal_default: "warm"
+    http: GET /{screen_id}
+    params:
+      screen_id: { type: string, required: true,  description: 'The id field of a search result, e.g. 2026-12-07-wix/table-reservations-guest-form' }
+      format:    { type: string, required: false, description: 'json (default) | yaml | md' }
+    response: { format: json }
+
+  listScreenTypes:
+    description: >
+      The screen types: id, name, group, the block that builds each (match) and
+      counts: approved and open count rival screens only, own counts the
+      screens of our own apps.
+    guidance:
+      use: "turn 'a booking form' into a type id, or see where the library is thin"
+      next: "searchScreens with the id in type"
+      telemetry_signal_default: "warm"
+    http: GET /types
+    params:
+      group:  { type: string, required: false, description: 'Only this group: restaurant, c1 … c13, c5a, c5b' }
+      format: { type: string, required: false, description: 'json (default) | yaml | md' }
+    response: { format: json }
