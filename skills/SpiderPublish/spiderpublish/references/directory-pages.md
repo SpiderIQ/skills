@@ -333,6 +333,27 @@ returns the same counts and lists (uncapped), plus `existing_listings`, `existin
 writes nothing — no listing, no sync log, no prune. Read `collided` and the `items`' places before
 the real run.
 
+**Logo and social links.** The import also reads each business's website row
+(`norm_cli_*.domains`, joined on `businesses.domain`) and writes three `data` keys:
+
+| key | what |
+|---|---|
+| `data.logo` | `{url, confidence, width, height}`: the crawl's logo, only when it passed the check below |
+| `data.social` | `{facebook, instagram, twitter, tiktok, youtube, linkedin}`: the business's own profiles, each `https://<platform>/<account>` |
+| `data.logo_check` | the measurement (`{url, ok, reason, width, height, sha256}`), so the next import reuses it instead of fetching the image again |
+
+A logo is kept when the URL answers an image (5 s, 2 MB, SSRF-guarded), its short side is at least
+96 px, its long side at most 6× its short side and at most 1,024 px (4,096 px when the crawl rated
+it `high`), it is not a known builder mark, and the same image is not on 3+ other businesses in the
+run. Social links drop sharing and intent pages, builder, booking and vendor accounts (wix, bolt,
+squarespace, jotform …), `profile.php` with no id, `/2008`-style paths and hosts outside the
+platform. A business with no website domain, or a domain another business shares (a chain's
+`stores.petco.com`, a `facebook.com` "website"), gets neither: never a guess. The answer's `brand`
+counts all of it (`logo_candidates`, `logos_kept`, `logos_dropped` by reason, `social_listings`,
+`no_domain`, `shared_domain` …); a dry run fetches no image and counts candidates only. Listings
+imported before: `python -m scripts.directory_fill_brand_assets --client <cli> [--measure | --apply]`
+in the api-gateway container fills the same three keys and nothing else.
+
 ### More than 5,000 businesses — pages and a run
 
 One call reads one page, at most `limit` (≤ 5,000) businesses, in id order. When more match, the
@@ -506,11 +527,11 @@ page `GET /content/directory/categories/{category}/cities/{city}`. The agent for
 | A state page | `?state=MO` (or `Missouri`) |
 | A city page by slug | `?city_slug=springfield-mo` — the same slug the city pages use |
 | Several categories / all but one | `?category=plumbers,electricians` · `?exclude_category=roofers` |
-| Best first | `?sort=-rating` · `-reviews` · `name` · `-name` · `rating` · `reviews` · `distance` (needs `near`). Listings with no rating or no reviews come **last** in either direction |
+| Best first | `?sort=-rating` · `-reviews` · `name` · `-name` · `rating` · `reviews` · `distance` (needs `near`). Listings with no rating or no reviews come **last** in either direction. A 4.0 / 1,024 from Google's compact answer is dropped as not real: no rating, so it sorts last |
 | Only good ones | `?min_rating=4&min_reviews=10` |
 | A map | `?fields=points` — only `id`, `public_id`, `slug`, `name`, `category_slug`, `latitude`, `longitude`, `city`, `state`, `rating`, `review_count` (+ `distance_km`) |
 | Only what the map shows | `?bbox=-95.8,29.5,-95.0,30.1` — `minLng,minLat,maxLng,maxLat`, edges included; at most **5 degrees** wide and tall (wider: `state=` + `fields=points`); not with `near` |
-| A list of cards | `?fields=summary` — drops `description`, `enrichment` and `data.seo`; adds `photo_url`: one photo (`data.photo`, else `data.custom.photo`, `data.image_url`, `data.thumbnail_url`, the first of `data.images`, `data.custom.logo`) or `null` |
+| A list of cards | `?fields=summary` — drops `description`, `enrichment`, `data.seo` and `data.logo_check`; adds `photo_url`: one photo (`data.photo`, else `data.custom.photo`, `data.image_url`, `data.thumbnail_url`, the first of `data.images`, `data.custom.logo`) or `null`; `logo_url` + `logo_confidence`: the business's checked logo (`data.logo`) or `null`; `social`: its own profiles `{facebook, instagram, twitter, tiktok, youtube, linkedin}` (`data.social`) or `null` |
 | Counts beside each filter | `?facets=category,state,city` — see *Filter counts* below |
 
 **Filter counts.** `facets=` takes any of `category`, `state`, `city` and adds
@@ -811,6 +832,9 @@ content_visual_check({page_url: "https://<tenant>/directory/plumbers/miami-flori
 - **Do not read a facet count as exact past 10,500 matches.** Check its `is_exact`.
 - **Do not promise a photo.** `photo_url` is `null` when no photo is stored; the import fills one only when the IDAP
   source had one.
+- **Do not promise a logo or social links.** `logo_url` and `social` are `null` when the business has no website of its
+  own, its logo failed the check, or it has no profile of its own. The logo is not `photo_url`'s fallback: read both.
+  A shop photo the crawl took for a logo can still pass the size check. Follower counts are not stored.
 - **Do not page past 10,000 with `page=`.** Follow `next_cursor` with `after=`.
 - **Do not download the whole directory to draw one page.** Ask for that page (`search`, `location`,
   `near`, `state`, `city_slug`, `fields=points`), and keep a cache in step with `updated_since`.

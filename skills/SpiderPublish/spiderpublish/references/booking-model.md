@@ -222,9 +222,22 @@ With `accepts_requests` on, `submit` answers `status: "requested"` and keeps the
 
 The business and the person are emailed each request with **Confirm · Decline · Suggest another time**. Each opens a page on spideriq.ai with one button; nothing happens until it is pressed. The link stops working once anyone answers (there, in the dashboard, or on `/members/bookings`), when the request expires, or for a person no longer staff. Agents answer with the tools above, never these links. 409 `REQUEST_EXPIRED` = too late. A visitor who moves a booking with such a person makes a **new request and gives up the old time at once**: read `status` in the answer. A visitor can cancel a request.
 
+### A member's own calendar
+
+A person connects their **own** calendar, signed in in their own browser: the business never types it in. The business (or an agent) **invites** a site member by email; the mail comes from the website's own name and opens a page on the website's own domain where the person connects **Google**, **Microsoft 365 / Outlook**, **Apple / iCloud**, any **CalDAV** server, **Exchange**, or a **calendar link** (ICS, read only), and ticks which calendars count. A signed-in member can also open the same page from their own "Connect a calendar" button.
+
+- **Inviting.** `booking_calendar_invite` (CLI `spideriq booking calendars invite <member_link_id>`): one active member who has signed in to the website, by `member_link_id` from `booking_calendar_list` or `booking_staff_list`. The link works **once, for 3 days**; `booking_calendar_invite_resend` gives a **new** link and the old one stops; `booking_calendar_invite_cancel` stops it. `send_email: false` only makes the link (hand it over yourself); a mail that cannot go still returns the link with `email_error`. At most 50 invites an hour per website and 10 calendars per person.
+- **No own domain, no invite.** A website on its free `*.sites.spideriq.ai` address cannot invite: 409 `no_domain`, "This site has no verified domain yet, so the invite link has nowhere to go. Connect its own domain first." Connect the website's own domain first.
+- **Google and Microsoft** sign in with the **website's own app**, set up once in the dashboard (Booking → Settings → Calendar), so the sign-in screen shows the website's name. Until it is set up those two say "coming" on the page; the other four work at once. No tool takes an app secret or a password: the person types theirs on the page.
+- **Busy times.** A staff member's connected calendars are busy in the free times. When a calendar cannot be read, that person has **no free times** until it can (never a time that may clash).
+- **A sign-in that stops.** A Google / Microsoft sign-in whose renewal fails three times (or is withdrawn) shows `status: "needs_reconnect"`; the person gets at most 3 reconnect mails, 48 hours apart. `booking_calendar_reconnect_link` makes one (5 days, that calendar only, the same account).
+- **Writing.** Each booking, move and cancel is written into the member's chosen calendar (the first writable one, changeable on the page). A booking whose calendar write failed still stands; the business list shows `calendar: "not_updated"` on it (`"updated"` when it went in, `null` when nobody connected a calendar).
+- **A moved booking that becomes a request.** When the customer moves a confirmed booking with someone who approves requests, and the request is then declined or runs out, the customer's email carries a calendar CANCEL for the old event and the provider calendar drops it too.
+- Agents never connect a calendar themselves: only the person can.
+
 ### Not there yet
 
-A person's own calendar (Google / Outlook) cannot be connected, and nothing is charged at booking. Do not promise either, and do not send visitors to Cal.com.
+Charging at booking. Do not promise it, and do not send visitors to Cal.com.
 
 ## Visual-check — the Rule 62 assertion
 

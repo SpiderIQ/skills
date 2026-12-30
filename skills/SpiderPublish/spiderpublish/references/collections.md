@@ -139,8 +139,12 @@ with its own page. Off by default, per collection.
 
 1. Open it: `collection_update slug=pets members_may_create=true singular_label=Pet is_public=true`.
    Optional: `member_types=["owner"]` (empty = every active member), `member_record_cap` (default 20).
-   A REQUIRED field members cannot fill (`richtext`, `relationship`, `blocks`, `gallery`) is a 422:
-   make it optional first.
+   A REQUIRED field members cannot fill (`richtext`, `blocks`, `gallery`, a `one_to_many`
+   relationship, a relationship to `posts`/`authors`) is a 422: make it optional first.
+   A `many_to_one` relationship to another custom collection IS fillable: the member sends the id
+   of one of their OWN records there (a pet post names the member's pet). Another member's
+   record, a deleted one or one from elsewhere is the same 422 `invalid_relationship` with
+   `field`. A page lists one pet's posts with `?pet=<pet id>` on the collection read.
 2. **Tell the user about review before you open it.** `collection_member_settings` reads the site's
    switch, `in_review=true` turns it on. It is OFF by default, and then a site with open sign-up
    publishes whatever members write.
