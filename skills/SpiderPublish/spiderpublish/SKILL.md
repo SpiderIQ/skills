@@ -310,7 +310,7 @@ The user names ONE noun. That noun tells you which reference AND which package:
 | **lens, `lens_*`, open / save / history / undo any lens (the website is `site`)** | HTTP · CLI `spideriq lens` · MCP: **kitchen sink only** | `references/lenses.md` |
 | docs, API reference, OpenAPI | authoring: any · **ask/search: kitchen sink** | `references/content.md` · `references/docs-site-design.md` |
 | collection, case studies, products, custom type | any universe | `references/collections.md` |
-| **directory, listings, programmatic SEO, "a page per city"** | any universe | `references/directory-pages.md` |
+| **directory, listings, programmatic SEO, "a page per city", a business claims its listing, owners** | any universe | `references/directory-pages.md` |
 | **`dynamic_list`, `dynamic_item`, `collection_type`, "the list page is empty"** | any universe | `references/dynamic-collections.md` |
 | changelog, release notes | any universe | `references/changelog.md` |
 | **form, lead capture, contact form** | this skill: ✅ HTTP · MCP: **kitchen sink only** | `references/forms-booking.md` |

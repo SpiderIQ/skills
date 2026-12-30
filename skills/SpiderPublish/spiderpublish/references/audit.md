@@ -59,14 +59,15 @@ exported/
 
 ### What gets audited
 
-10 v1 rules grouped by scope. Each finding carries `{rule_id, severity, scope, target, message, suggested_fix?}`.
+11 rules grouped by scope. Each finding carries `{rule_id, severity, scope, target, message, suggested_fix?}`.
 
 | Severity | Rule | Catches |
 |---|---|---|
-| `error` | `block.scroll_sequence_empty_frames` | scroll-sequence component bound with 0 frames — the section will render blank at runtime |
+| `error` | `block.scroll_sequence_empty_frames` | scroll-sequence component bound with 0 frames — the section will render blank at runtime. A scroll sequence is a frame player: a `frames` (or `count` + `pattern`/`base_url`) setting, a sequence/frame tag, or GSAP/ScrollTrigger/Lenis **with a `<canvas>`**. A GSAP header or footer is not one. |
 | `error` | `site.no_verified_primary_domain` | published pages have no public URL |
 | `warn` | `page.multiple_scroll_sequences` | 2+ scroll sequences on one page (each loads ~10 MB of frame images) |
 | `warn` | `page.empty_seo_title` / `page.empty_seo_description` | search engines fall back to less specific text |
+| `warn` | `page.seo_mojibake` | garbled characters in `seo_title`, `seo_description`, `og_title`, `og_description` or `title` (`â€”` for `—`); carries `suggested_value` when the repair is certain |
 | `warn` | `site.missing_favicon` / `site.missing_default_og_image` | missing site-level branding for browsers + social shares |
 | `warn` | `component.kind_null_with_dependencies` | latent Tier 3 — component declares dependencies (e.g. gsap) but `kind=NULL`, so it's invisible to marketplace search |
 | `warn` | `component.global_empty_agent_meta` | global component has empty `agent_meta`, so it can't be discovered or have its rules retrieved |
@@ -94,6 +95,7 @@ The auditor surfaces the problem and a `suggested_fix`; the agent decides how to
 |---|---|
 | `block.scroll_sequence_empty_frames` | `content_update_page(page_id, blocks=<edited>)` — set `props.frames` (array of URLs) OR `props.count` + `props.base_url` + `props.pattern` on the offending block |
 | `page.empty_seo_title` / `_description` | `content_update_page(page_id, seo_title=…, seo_description=…)` — 50–60 chars title, 140–160 chars description |
+| `page.seo_mojibake` | `content_update_page(page_id, <target>=<suggested_value or the corrected text>)` — SEO fields are page fields, not block HTML: fixing the blocks never fixes them, the same update does. Then publish the page. |
 | `site.missing_favicon` / `_default_og_image` | `content_update_settings(favicon_url=…, default_og_image_url=…)` — public 32×32 PNG / 1200×630 PNG |
 | `site.no_verified_primary_domain` | `content_add_domain(domain=…)` then DNS verification + `content_set_primary_domain(domain=…)` |
 | `component.kind_null_with_dependencies` | `content_update_component(component_id, kind=…)` — one of `static` / `interactive` / `dynamic` / `extension` |
@@ -529,6 +531,7 @@ For each internal link:
 2. Compare against the set of valid targets:
    - Published page slugs — `home` → `/`, others → `/{slug}`
    - Published post slugs — `/blog/{slug}`
+   - Built-in routes the site serves: `/blog` (has a published post), `/docs` and `/docs/{path}` (a published doc), `/changelog` (a published entry), `/press` and `/press/{slug}` (a published release)
    - Active `content_redirects` from_path entries
 3. No match → add to `broken[]` with a `source` string naming the exact tree position.
 

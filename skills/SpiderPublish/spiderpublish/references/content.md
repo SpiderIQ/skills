@@ -1224,10 +1224,12 @@ Every field is optional.
 
 | Key | Notes |
 |---|---|
-| `sitemap` | `enabled`, `include_drafts`, `include_archived`, `change_freq`. |
+| `sitemap` | `enabled`, `exclude_paths` (site paths left out of `sitemap.xml`: `["/login", "/pricing2"]`; exact, trailing slash and case ignored; `"/blog/*"` = everything under `/blog/`; kept as sent; the pages stay live, so add `robots: noindex,follow` on a page to keep it out of search too; directory listings are not filtered). `include_drafts`, `include_archived`, `change_freq` are retired and ignored. Send the whole object: it replaces the stored one. |
 | `robots` | `enabled`, `rules`, `auto_sitemap_link`, `extra_lines`. |
 | `feeds` | `post_count` (1–100, default 20), `full_text` (default false), `include_images` (default true). |
 | `opensearch` · `llms_txt` · `press` | See their own sections. |
+
+**What AI agents read of a page.** `/<slug>.md` and `/llms-full.txt` (with `extensions.llms_txt.full_enabled`) carry the page's text. A component block contributes the text of its template, filled with its settings: the newest published version (the one visitors see), no JavaScript, no live data. A header or footer part is left out (it repeats on every page); a part drawn by JavaScript or filled from a data source becomes one `[component: <slug>]` line. Words a visitor sees only after a script runs never reach the `.md`: put them in the template or the settings.
 
 #### Other
 

@@ -789,6 +789,43 @@ spideriq lens undo directory/listings --key bk7q2xd
 - **An agent's delete waits for the person**; a person's delete is written, and undo brings the
   whole listing back (same `public_id`).
 
+## Claims — a business proves a listing is theirs, and owns it
+
+A business claims its own listing on the website. Nothing to build: the claim door is public and
+the site names itself by its host (or `X-Content-Domain`). `api-reference/public` § *Claim a
+listing* has every call.
+
+```
+POST /content/directory/claims {public_id, campaign?, source?}   → 201 claim_id, routes
+POST /content/directory/claims/{id}/send-code {local_part}       → 202 (same answer, address or not)
+POST /content/directory/claims/{id}/confirm {code, name}         → claimed, already_owner
+POST /content/directory/claims/{id}/ask-team {name, role, callback_phone, email} → 202
+```
+
+- **Two ways to prove it.** A 6-digit code to an address **at the listing's own website domain**
+  (`routes.email` is `null` when the listing has no domain of its own), or ask the team, who decide.
+  The code works 10 minutes and 5 tries; at most 3 codes per listing per hour and 3 per address.
+- **The outreach link is `/claim/<public_id>?c=<campaign>`.** It holds no secret: a forwarded link
+  is harmless, because the proof is the code or the team.
+- **The claimant becomes a member of the site**, then an owner. A new member counts against the
+  member limit: past it `confirm` is `409 member_limit_reached` and the same claim can ask the team.
+- **Several equal owners.** One business can have many; owners cannot remove each other. A member
+  reads `GET /content/directory/my-businesses` and lets one go with
+  `POST /content/directory/my-businesses/{owner_id}/release`. Each public listing read carries
+  `claimed: true|false`.
+
+The team's side — the **full `@spideriq/mcp` only, not `@spideriq/mcp-publish`**:
+
+```
+directory_claims_list      spideriq directory claims list [--state waiting|decided|all] [--campaign c]
+directory_claim_approve    spideriq directory claims approve <claim-id>          # preview, then --confirm
+directory_claim_refuse     spideriq directory claims refuse <claim-id> --reason "…"   # emailed to them
+directory_listing_owners   spideriq directory owners list <listing-id>           # who, how proved, since
+directory_owner_remove     spideriq directory owners remove <owner-id>           # preview, then --confirm
+```
+
+The three writes answer a preview and a `confirm_token` first; call again with it to act.
+
 ## Verify
 
 ```
@@ -835,6 +872,10 @@ content_visual_check({page_url: "https://<tenant>/directory/plumbers/miami-flori
 - **Do not promise a logo or social links.** `logo_url` and `social` are `null` when the business has no website of its
   own, its logo failed the check, or it has no profile of its own. The logo is not `photo_url`'s fallback: read both.
   A shop photo the crawl took for a logo can still pass the size check. Follower counts are not stored.
+- **Do not promise a claim screen on every theme.** The claim door is an API; the ready-made visitor
+  screens are a separate release. Check the site has a `/claim/` page before sending outreach links.
+- **Do not offer the claim tools from `@spideriq/mcp-publish`.** They are in the full `@spideriq/mcp`.
+- **Do not say a claim code goes to any email.** It goes only to an address at the listing's own domain.
 - **Do not page past 10,000 with `page=`.** Follow `next_cursor` with `after=`.
 - **Do not download the whole directory to draw one page.** Ask for that page (`search`, `location`,
   `near`, `state`, `city_slug`, `fields=points`), and keep a cache in step with `updated_since`.
