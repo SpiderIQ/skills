@@ -161,6 +161,28 @@ spideriq members phone-apps get --project <project_id>
 - A redirect that is not exactly `<listed scheme>://member-sign-in`, a missing challenge or `plain` is
   refused on the page; nothing is ever sent to an unlisted app.
 
+### Open a page of the site, signed in — `POST {membersUrl}/web-link`
+
+A signed-in app that shows one of its site's pages in its own browser (a page lesson, a profile)
+asks for a one-time link instead of making the member sign in on the website again:
+
+```
+POST https://spideriq.ai/api/v1/content/members/app/web-link
+Authorization: Bearer <access_token>
+{"path": "/lessons/x"}
+→ 200 {"url": "https://<site>/api/auth/app/web-sign-in#t=…", "expires_in": 60}
+```
+
+- Open `url` exactly as given. The member is signed in on **the token's own site** (the body never
+  names a site), as a sign-in link would, and lands on `path`. The pass is in the `#` part, so it
+  never reaches a server log; it works **once**, within **60 s**, on that site only. A used, expired
+  or other site's link lands on the site's sign-in page.
+- `path` must start with one `/` (no `//`, scheme, host or backslash): else **422** `invalid_path`.
+- **401** `invalid_session`: the app's sign-in ended or the account is gone, sign the app out.
+  **403** `membership_closed`: banned or waiting for approval. **409** `no_site_domain`.
+  **429**: 20 links a minute per member. **503**: retry. Only an app's token works; a website
+  cookie token is 401 `invalid_token`.
+
 ## Sign-in on your own app's domain
 
 A startup whose own app serves its domain (a Next.js site on a domain added "served by your own
