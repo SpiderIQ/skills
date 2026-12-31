@@ -151,11 +151,16 @@ spideriq members phone-apps get --project <project_id>
 | URL the app is given | Is |
 |---|---|
 | `memberSignInUrl` = `https://<site>/api/auth/app/sign-in` | the page the app opens with `code_challenge` (S256), `code_challenge_method=S256`, `redirect_uri=<scheme>://member-sign-in`; it sends a one-time code (60 s, single use) back to that app only |
-| `membersUrl` = `https://spideriq.ai/api/v1/content/members/app` | one URL for every site: `POST /sign-in/complete` `{code, code_verifier}` → `{access_token, refresh_token, expires_in, website_id, member_id}`; `POST /token/refresh` `{refresh_token}`; `GET /members/me` (Bearer) → `{website_id, member_id}` |
+| `membersUrl` = `https://spideriq.ai/api/v1/content/members/app` | one URL for every site: `POST /sign-in/complete` `{code, code_verifier}` → `{access_token, refresh_token, expires_in, website_id, member_id}`; `POST /token/refresh` `{refresh_token}`; `GET /members/me` (Bearer) → `{website_id, member_id, member_type, groups, staff_role}` |
 
 - The access token is the site's member JWT (`Authorization: Bearer` works on every member route);
   `expires_in` is the site's idle session length (15 minutes at most). `website_id` is the site's
   project id, `member_id` the login id.
+- `/members/me` also answers, read live on that site: `member_type` (the slug, `null` with no membership
+  row), `groups` (slugs) and **`staff_role`**: `"admin"` or `"client"` when the member is the site's own
+  team (an active member whose TYPE is Admin or Client), else `null`. Show team-only screens (a phone's
+  Shop tab) on `staff_role`, never on `groups`: a site's own group can carry the word `admin`. The answer
+  is never another member's; an unreadable membership is 503.
 - Refresh tokens are used once. Presenting a used one again ends that whole sign-in. A ban, a deleted
   login, removal from the site or the site's absolute session length end it too.
 - A redirect that is not exactly `<listed scheme>://member-sign-in`, a missing challenge or `plain` is
