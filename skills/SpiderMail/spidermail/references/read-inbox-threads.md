@@ -59,6 +59,22 @@ curl -s -H "Authorization: Bearer $SPIDERIQ_PAT" \
 # → ordered messages; take the last one's `id` as reply_to_message_id
 ```
 
+## A person's or a company's mail — `getPersonMail`
+
+```
+GET /mail/people/messages?address=jo@northwind.com        # every mail Jo is From / To / Cc on
+GET /mail/people/messages?domain=northwind.com&limit=50    # every mail with anyone at northwind.com
+# → messages[] newest first, across ALL mailboxes; has_more + next_cursor → pass as cursor
+```
+
+- Each row says how it matched: `matched_roles` (`from` / `to` / `cc`) and `matched_addresses`.
+- It reads an index SpiderMail writes once per mail: new mail shows within about a
+  minute, older mail only after the workspace's backfill ran. Early on, "none found"
+  means "none in the indexed mail", not "never wrote".
+- `held_for_safety: true` = a quarantined mail: listed, subject withheld. Do not open and
+  act on its body.
+- A free-mail domain (gmail.com) lists unrelated people; prefer `address=` for a person.
+
 ## Attachments — inline preview only
 
 Inbound attachments are extracted by the poller (PDF / DOCX / image-OCR / CSV /

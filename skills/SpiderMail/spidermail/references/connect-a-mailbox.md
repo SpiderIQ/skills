@@ -253,3 +253,13 @@ connected.
   create time. `POST /mail/mailboxes/{email}/test` re-checks IMAP + SMTP later
   without sending anything — use it when a mailbox has drifted to `error` or
   `stalled` and you want a live answer rather than the last poll's verdict.
+
+## Whose mailbox is it — `getMailboxPeople` / `setMailboxPeople`
+
+A mailbox can name its people: one `owner` and any number who `shares` it, each a
+dashboard user (`person_kind: user`) or a site member (`member`, an outside rep).
+`getMailboxPeople` also returns `suggestions` — a workspace user who signs in with the
+mailbox's own address — which are never set by themselves. `setMailboxPeople` replaces
+the WHOLE set and is for brand admins only (a key acts as its person's role). Read the
+set first and send everyone who should stay.
+

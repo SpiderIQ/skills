@@ -11,6 +11,13 @@
 > | Body envelope on reads (`body_source`, `size_*`, `rfc822_message_id`) | ✅ | ✅ | ✅ |
 > | `convertDocument` / `getConversion` (file → markdown, **async**) | ✅ | ✅ `spideriq convert` | ✅ `convert_document`, `get_conversion` |
 > | `convertMailBody` (markdown ↔ HTML, **sync**) | ✅ `POST /mail/convert` | ✅ `spideriq mail convert` | ✅ `convert_mail_body` |
+> | `getPersonMail` (a person's / a company's mail) | ✅ `GET /mail/people/messages` | ❌ no command yet | ✅ `get_person_mail` |
+> | `getMailboxPeople` · `setMailboxPeople` (who owns a mailbox) | ✅ `GET`/`PUT /mail/mailboxes/{email}/people` | ❌ no command yet | ✅ `get_mailbox_people` · `set_mailbox_people` |
+>
+> **MCP floor for the last two rows (2026-12-28):** the first `@spideriq/mcp-mail`
+> release after **1.15.1** (and the matching `@spideriq/mcp`). An older MCP has no
+> such tool: call the HTTP route with the PAT instead. The CLI has no command for
+> them yet — that is the one open gap.
 >
 > The last row closed on 2026-08-07 (card `681ffc4f`, "step 6" on the SpiderMail
 > provider-expansion board `651fbf00-e57c-4695-ae65-5d111f1bd5bb`) — core

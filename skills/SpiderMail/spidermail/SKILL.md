@@ -129,6 +129,8 @@ the recipient "looked right" from a search result. When developing or unsure, se
 | See what just arrived (all mailboxes / one / a view) | `getInbox` | `references/read-inbox-threads.md` |
 | Open and read one message (+ attachments) | `getMessage` | `references/read-inbox-threads.md` |
 | See the whole conversation before replying | `getThread` | `references/read-inbox-threads.md` |
+| Everything we exchanged with one person or one company (all mailboxes) | `getPersonMail` (address= or domain=) | `references/read-inbox-threads.md` |
+| Know / set who owns or shares a mailbox (set: brand admin) | `getMailboxPeople` · `setMailboxPeople` | `references/connect-a-mailbox.md` |
 | Find a past email (words / sender / date) | `searchMail` | `references/manage-flags-and-search.md` |
 | Send a new email | `sendEmail` (action=send) | `references/send-reply-forward.md` |
 | Reply to / forward a message | `sendEmail` (reply/forward) | `references/send-reply-forward.md` |
