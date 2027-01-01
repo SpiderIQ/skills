@@ -533,6 +533,7 @@ page `GET /content/directory/categories/{category}/cities/{city}`. The agent for
 | Only what the map shows | `?bbox=-95.8,29.5,-95.0,30.1` — `minLng,minLat,maxLng,maxLat`, edges included; at most **5 degrees** wide and tall (wider: `state=` + `fields=points`); not with `near` |
 | A list of cards | `?fields=summary` — drops `description`, `enrichment`, `data.seo` and `data.logo_check`; adds `photo_url`: one photo (`data.photo`, else `data.custom.photo`, `data.image_url`, `data.thumbnail_url`, the first of `data.images`, `data.custom.logo`) or `null`; `logo_url` + `logo_confidence`: the business's checked logo (`data.logo`) or `null`; `social`: its own profiles `{facebook, instagram, twitter, tiktok, youtube, linkedin}` (`data.social`) or `null` |
 | Counts beside each filter | `?facets=category,state,city` — see *Filter counts* below |
+| One kind of food (a Google category) | `?google_category=pizza-restaurant` — any of several, comma-separated (at most 20): Google's exact text (`Pizza restaurant`) or its slug, as the `google_category` facet gives them. Reads `data.categories`; an unknown value is 0 rows, not an error. Also on `/content/directory/points` and the `directory` data source |
 
 **Filter counts.** `facets=` takes any of `category`, `state`, `city` and adds
 `"facets": {"category": {"values": [{"value", "label", "count", "is_exact"}], "is_exact", "has_more"}}`.
@@ -543,6 +544,17 @@ listings come back, largest first (`has_more: true` means there are more). A `ci
 city page slug, with `label` = the city and its `state`. Counting stops at 10,501 matching
 listings: past that every count of the facet carries `is_exact: false` — narrow with `state=` or
 `city_slug=` for exact counts. Not with `updated_since`.
+
+**Counts per kind of food.** `facets=google_category` counts each listing's Google categories
+(`data.categories`, the import's copy; Google's main one is first) the same way, ignoring
+`google_category=`. A value is Google's text, with `label` = the same text and `slug` = the
+text as an address word (lower-case, every run of other characters one `-`: `Fast food
+restaurant` → `fast-food-restaurant`). Link a count with `?google_category=<slug>`: its `total`
+is the count. Every category a listing has is counted, so the counts can add up to more than the
+listings. At Gusto's size (8,480 listings) the whole-site count takes about a quarter of a second;
+narrowed by a city it costs what the city facet does. A Liquid site shows it as a "Kind" list on
+its search page with `extensions.directory.google_category_facet: true` (the label is
+`words.label_google_category`, default `Kind`).
 
 **Paging.** A page with any of these options carries `total`, `total_is_exact` and
 `next_cursor`. `total` is counted up to **10,501** and then stops: `total_is_exact: false` means
@@ -567,7 +579,8 @@ added; anything else is a 422. `bbox` and `facets` are on `/listings` only, not 
 
 **Search and the content key.** Once `CONTENT_DATA_KEY_MODE=enforce`, a caller without a `site` or
 `external` key sees only name, city, state and address of a listing, so its `search` matches only
-those, and its `location` only city and state (the ZIP lives in `data`). `photo_url` is `null` and a
+those, and its `location` only city and state (the ZIP lives in `data`). For the same reason its
+`google_category` facet is empty and its `google_category=` matches nothing. `photo_url` is `null` and a
 point's `rating` is `null` for such a caller. `q` is unchanged: name only.
 
 Every read is capped at 5 seconds on the server; a refused option is a **422** whose
@@ -825,6 +838,34 @@ directory_owner_remove     spideriq directory owners remove <owner-id>          
 ```
 
 The three writes answer a preview and a `confirm_token` first; call again with it to act.
+
+## An owner edits their listing, and the members-only part
+
+Once a member owns a business, they edit it from the site; nothing to build on a Liquid site (the
+claim bar shows them **Edit your listing**, `/claim/<public_id>/edit`).
+
+```
+GET   /content/directory/my-businesses/{owner_id}          → details, editable, listing{public_ids, members, review, pending}
+PATCH /content/directory/my-businesses/{owner_id} {fields} → … + listing_change{state: live|waiting_for_review|unchanged|none}
+GET   /content/directory/listings/by-id/{public_id}/members → {members, yours}   (a signed-in member of this site)
+```
+
+- **One save, the business and its listing.** `live`: the listing shows it now, with a history
+  line `who.kind: owner` in `directory/listings` history; the fields are kept by the next import,
+  and the team undoes it like any line. A field the listing has no place for (`postal_code`,
+  `phone_national`) is `422 field_not_on_listing`; the website's domain cannot change.
+- **The team can check first.** The site's switch (Directory ▸ Settings, or
+  `PUT /dashboard/content/directory/owner-edits {review: true}`) is off by default. On, the change
+  is `waiting_for_review` and sits in `GET /dashboard/lenses/directory/listings/pending` until a
+  person confirms (`POST …/pending {id, confirm: true}`) or drops it.
+- **The logo.** `fields: {logo: {url}}` with a picture on SpiderMedia (`https://media.cdn.spideriq.ai/…`)
+  sets `data.logo` with `confidence: "owner"`; the next import keeps it. Any other address is
+  `422 bad_logo`. Upload the picture first; the stock edit page has no upload control yet.
+- **`data.members`** (an object) is the listing's members-only part. Only a signed-in member of the
+  site reads it; every other read gets `has_members_part: true` instead. Do not put anything in it
+  you would not show every member.
+- **A startup's Next.js app:** `ownerHandler` + `ListingOwnerEdit` + `ListingMembersPart` from
+  `@spideriq/publish-sdk` 0.15.0 (README § *An owner edits their listing*).
 
 ## Verify
 

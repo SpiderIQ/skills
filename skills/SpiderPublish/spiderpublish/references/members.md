@@ -89,6 +89,44 @@ members_profile_set  link_id=… values={"tier":"Gold","city":null}   # admin-ed
 - Members edit their own values at **`https://<site>/members/profile`** (sign-in required; the page
   sends them to `/login` and back). Link to it from the site's nav — no page to build.
 
+### Sections — a profile per member group (a pet holder's pets, a groomer's salon)
+
+A profile can be cut into **sections**, each with a `title`, a `kind`, the member **`groups`** whose
+profiles carry it (none = every member) and who **sees** it (`visibility`). No sections = one default
+section holding every field, so a profile made before sections answers exactly as before.
+
+| `kind` | Shows | Set with |
+|---|---|---|
+| `fields` | the profile fields that name it (`fields[].section`; a field naming none falls into the first `fields` section) | fields |
+| `records` | the member's **published** records of `collection` (one the site opened to members): a holder's pets | `collection` |
+| `gallery` | gallery fields only | fields |
+| `business` | the published directory listings of the businesses the member owns (read only) | — |
+| `services` | what the member's staff page books | — |
+
+- A member's groups: their member type on the site, plus **`business_owner`** while they own a business
+  there. A person in two groups carries both groups' sections.
+- A field may also name `groups` (only those profiles carry it) and, with `required: signup`,
+  `signup_groups` (only those groups are asked for it at sign-up; none = every group).
+- 🔴 A field is never seen wider than its section: a `public` field in a `members` section is
+  **422 `FIELD_WIDER_THAN_SECTION`**. Other refusals: `UNKNOWN_SECTION`, `SECTION_HOLDS_NO_FIELDS`,
+  `NOT_A_GALLERY_FIELD`, `SIGNUP_GROUPS_NEED_SIGNUP`, `COLLECTION_NOT_OPEN_TO_MEMBERS`.
+- **Pets are seen by members** unless their records section is `public`.
+- 🔴 Widening who sees a section is the person's call: ask before you send it (the lens asks first).
+
+```
+members_profile_schema_set fields=[{"key":"bio","visibility":"public","section":"about"},
+    {"key":"salon","visibility":"public","section":"salon","groups":["business_owner"]}]
+  sections=[{"key":"about","title":"About","kind":"fields","visibility":"public"},
+    {"key":"pets","title":"My pets","kind":"records","collection":"pets","visibility":"members"},
+    {"key":"salon","title":"My salon","kind":"fields","groups":["business_owner"],"visibility":"public"}]
+spideriq members profile-schema sections --file sections.json   # sections only; the fields are kept
+```
+
+`sections` left out of a save = the stored ones stay; `[]` = none. The profile answers
+(`/content/members/profile`, `/people/{id}`, `/people/by-handle/{h}`) keep `fields[]` as it was and
+add **`sections[]`**, only those this viewer may see, each listing its `field_keys` (or its
+`records` / `listings` / `services`), and **`counts`** `{records, followers, following}`.
+
 ### A gallery field
 
 A People custom field of type `gallery` holds pictures. Put it in the profile like any other field:
@@ -259,14 +297,16 @@ DELETE /api/v1/dashboard/apple-sign-in   (members:write) → 204 · 404 when not
 
 ## The members lenses — the roster, groups, profile fields and page access as tables
 
-Four direct lenses on the one lens door (`lenses.md`): open the whole table, change the lines you
-mean, save once against the version you opened. A change is live at once; a line left out is kept.
+Six direct lenses on the one lens door (`lenses.md`), five in this table plus `members/joining`: open the
+whole table, change the lines you mean, save once against the version you opened. A change is live at
+once; a line left out is kept.
 
 | Lens | One line per | You change | Waits for the person (ask first) |
 |---|---|---|---|
 | `members/members` | member, by email | `groups` | `status` ban/unban (also `members:moderate`), `role`, a new line (an invite: it emails them) |
 | `members/groups` | group, by slug | `name`, `active`; a new slug makes a group (brand Admins only) | a delete (members keep their other groups) |
-| `members/profile-fields` | profile field, by key, + `_site` | `visibility`, `editable_by`, `required`; a new key puts an existing People custom field on the profile | `_site.members_see_each_other` on; taking a field off |
+| `members/profile-fields` | profile field, by key, + `_site` | `visibility`, `editable_by`, `required`, `section`, `groups`, `signup_groups`; a new key puts an existing People custom field on the profile | `_site.members_see_each_other` on; taking a field off |
+| `members/profile-sections` | profile section, by key, in order | `title`, `kind`, `groups`, `collection`, `fields` (the keys it holds); a narrower `visibility` | a wider `visibility`, a new public section, a public records section changing collection; a delete |
 | `members/page-access` | page, by slug | `access` / `groups` that let fewer people in | anything that lets more people in |
 
 ```bash
@@ -353,6 +393,16 @@ the `public` and `members` profile fields — **never** a `staff` field. `next_c
 null; a bad cursor is 422 `INVALID_CURSOR`. One member's page: `GET /people/{id}`.
 A member and someone they blocked, or who blocked them (community block), are left out of each
 other's list, and `GET /people/{id}` answers the signed-in viewer 404 `PROFILE_NOT_FOUND` for that pair.
+
+### Another member's records — `GET /people/{id}/records?collection=&cursor=&limit=`
+
+Their **published** records (never a draft or one waiting for review) in the collections the site
+opened to members, newest first, `limit` 1–50 (20): `{items: [{id, collection, title, slug,
+image_url, path, data, published_at}], next_cursor, collections}`. `data` holds only what the member
+filled in; no owner id is ever in it. Members see them; a signed-out visitor only where the team made
+the records section `public` (else `collections: []`, and naming one is 403 `MEMBERS_ONLY`). The
+profile must be one the viewer may open: switch OFF, a closed membership or a block either way is 404
+`PROFILE_NOT_FOUND`; a collection members do not add to is 404 `COLLECTION_NOT_FOUND`.
 
 ### A profile by @handle — `GET /people/by-handle/{handle}`
 
