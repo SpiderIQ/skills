@@ -2965,7 +2965,8 @@ methods:
   eraseMember:
     description: >
       Erase a member from one site: the login, the CRM link and the profile values
-      this site uses go together (the CRM Person stays). Their comments and chat
+      this site uses go together; the CRM Person is anonymised when no other site
+      holds it, and their bookings lose what they wrote. Their comments and chat
       messages show as "Deleted account" with their words removed; other members'
       replies stay. Two-phase: the dry_run preview lists what goes and what stays,
       then confirm_token. Neither = 428. Needs members:moderate.

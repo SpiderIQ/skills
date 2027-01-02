@@ -234,6 +234,14 @@ A person connects their **own** calendar, signed in in their own browser: the bu
 - **Writing.** Each booking, move and cancel is written into the member's chosen calendar (the first writable one, changeable on the page). A booking whose calendar write failed still stands; the business list shows `calendar: "not_updated"` on it (`"updated"` when it went in, `null` when nobody connected a calendar).
 - **A moved booking that becomes a request.** When the customer moves a confirmed booking with someone who approves requests, and the request is then declined or runs out, the customer's email carries a calendar CANCEL for the old event and the provider calendar drops it too.
 - Agents never connect a calendar themselves: only the person can.
+### Several businesses on one website — business owners
+
+A website (a pet app) can list several businesses (a groomer, a vet), each with its own booking flow. Once two or more businesses have a live flow, **each flow books only its own business**: its services (`business_id`), its people and its tables. A person or table with no business belongs to the website's own business (the one `booking_setup_start` made). A website with one business works as before.
+
+- **Start booking for one business**: `booking_setup_start({kind, business_id})` (CLI `spideriq booking setup groomer --business <id>`) makes its starter services and tables and a DRAFT flow; its hours are its own. 409 `booking_exists` when that business already takes bookings.
+- **One business's bookings**: `booking_list({business_id})`; the dashboard counts take it too.
+- **Add a booking by hand** (a phone call, a walk-in): `booking_add({flow_id, slot_start, customer_name, customer_phone|customer_email})`; confirmed at once.
+- **The business owner** runs it from the startup's own app, never from SpiderIQ: a site member tied to the business as its owner (a claim of its directory listing, or the team's owner add). The app calls `/content/members/business[/{business_id}/…]` with the member's session: every booking of the business (`?view=requests|upcoming|past|day&date=`), answer, move, cancel, complete, add by hand (a time outside the hours only after the owner says yes, never over a booking), hours, services, people, tables. Anyone else is 403 `not_business_owner`; another business's booking is 404. The member joins the website's `business_owner` group with their first owner tie and leaves it with their last; the group shows the "My business" tab, it never grants access. An owner adds as their people only members who took their invite (or their own removed people); anyone else is 404 `member_not_found`. Turn off owners adding their own people with `staff.owners_add_staff: false` in the booking settings.
 
 ### Not there yet
 

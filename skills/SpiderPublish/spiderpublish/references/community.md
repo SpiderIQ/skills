@@ -45,8 +45,60 @@ Retiring a type hides its room, bringing it back shows the room with its old mes
 | Between two messages | 1 s, and 20 a minute | 429 + `Retry-After` |
 | Messages per day | 100 in the first 24 h after joining, then 1,000 | 429 |
 | Links per message | 1 in the first 24 h, then 5 | 422 `too_many_links` |
-| Body | 1 – 2,000 characters of plain text | 422 |
+| Body | 1 – 2,000 characters of plain text (may be empty with a picture or voice note) | 422 |
 | A posting check cannot be made | — | **503 `community_check_unavailable`** |
+
+## Replies, links, unread, typing, pictures, mentions, alerts
+
+In every room, group or 1:1, for a signed-in member (migration 728). Under
+`/api/v1/content/community/rooms/{room_id}`, member Bearer token or the site's member cookie.
+**Writes re-check the member live** (a sign-out, ban or erase stops them at once: 401
+`invalid_session` · 403 `membership_closed` · 503 `unavailable`); reads take the token. Every
+route below is limited per member (429 `rate_limited` + `Retry-After`; a limit that cannot be
+counted = 503). Not reachable from a website yet: the site relay `/api/community/*` does not
+carry these routes (phone apps and own front ends call the API).
+
+| Do this | Route | Limit |
+|---|---|---|
+| Post with a reply, files, mentions | `POST /messages` `{body, reply_to_id?, attachment_ids?, mentions?}` | the posting limits above |
+| One message by its link (`link_path`) | `GET /messages/{message_id}` → `{room_id, message}` | 240 / min (reads) |
+| The page around a link | `GET /messages?around={message_id}&limit=` → adds `has_more_after` | — |
+| A thread (first message + replies) | `GET /messages/{message_id}/thread?after=&limit=` | reads |
+| Follow / stop following a thread | `PUT` · `DELETE /messages/{message_id}/follow` (any message of it) | 60 / min (marks) |
+| Mark unread from a message (me only) | `POST /unread` `{message_id}` (JSON only) | marks |
+| Remove a 1:1 chat from my list / put it back | `PUT` · `DELETE /hidden` | marks |
+| I am typing / stopped | `PUT` · `DELETE /typing` (lasts 6 s: send again while typing) | 40 / min |
+| Who is typing | `GET /typing` → `{members, poll_after_s: 3}` | reads |
+| Upload a picture or voice note | `POST /attachments` (the file as the body, or multipart `file` with a Bearer) → 201 `{id, …, expires_in_s}` | 30 / hour |
+| Open a file | `GET /attachments/{attachment_id}` → 302 to a 5-minute link | 300 / min |
+
+- **A reply** names one message of the same room (another room's = 404 `message_not_found`).
+  Each message then carries `reply_to` `{id, removed, author, excerpt}` (removed: that message
+  is gone or from a blocked member), `thread_root_id`, `reply_count`, `attachments`,
+  `mentions` and `link_path`.
+- **Unread**: the read mark moves just below the message and the room shows `marked_unread:
+  true` for me only; reading the room (`POST /read`) clears it.
+- **Hide**: a 1:1 chat only (a group room = 409 `not_a_direct_room`). The other member is
+  not told. It comes back with the next message, or when I open it again. A chat with a
+  deleted account can be hidden.
+- **Files**: at most 4 a message, 8 waiting to be sent, sent within the hour. Pictures
+  (JPEG, PNG, WebP, GIF, at most 5 MB) are re-encoded to WebP, at most 1,600 px a side, with no
+  camera or location data. Voice notes are M4A or WebM audio (no video track), at most 3 MB
+  and 5 minutes, their title, date and tags blanked. 413 `picture_too_large` ·
+  `voice_note_too_large` · `voice_note_too_long` · 415 `not_a_picture_or_voice_note` · 422
+  `attachment_not_found` (not my upload to this room, or already sent) · 503
+  `attachments_unavailable`. The files are in a private store, never in the brand's media
+  library; a file opens only for a member who may see its message (404 otherwise).
+- **Mentions**: member ids from the people search, in group rooms only (422
+  `mentions_not_here`), only while members see each other (422 `mentions_off`), and only of
+  members who may open the room, not blocked, not me (422 `mention_not_found`).
+- **Words** keep a small formatting set: `**bold**`, `*italic*` or `_italic_`, `~~struck~~`,
+  `` `code` ``. Anything else a member types, HTML included, shows as text.
+- **The phone alert** of a new message goes to the other member of a 1:1 room, to the members
+  a group message names, and to those following its thread: never to the author, across a
+  block, to a member who cannot open the room, or to a phone whose "Alerts on this phone" is
+  off. It says only "You have a new message" (no words, no name) and carries the room and
+  message ids.
 
 ## Between members: follow, 1:1 chat, block, report
 
@@ -159,7 +211,9 @@ Bodies are plain text: HTML a member types shows as text; `http(s)` links become
 
 `members_erase` (see `members.md`) also removes what the member did here, in the same step:
 likes, reports they made, read marks, their comment ban, comments nobody else replied to,
-their follows and blocks (both ways). Reports about them stay for staff, naming nobody.
+their follows and blocks (both ways), the mentions of them, the threads they follow and their
+typing. Their pictures and voice notes stop opening at once and their files are then deleted.
+Reports about them stay for staff, naming nobody.
 
 **Other members' replies stay.** A comment others replied to, and the member's chat messages,
 stay in place under **"Deleted account"** with a grey ghost, no link back to the member and
@@ -175,7 +229,8 @@ removed; `kept_as_deleted_account.comments` / `.messages` stay without their aut
 
 ## Not in this version
 
-Notification e-mails or pushes for new 1:1 messages, group 1:1 (more than two), emoji
-reactions, likes on comments, attachments, pre-moderation and follow / message buttons in the
-site's `<spideriq-community>` element are not built (the routes are; a site, a phone app or a
-React block calls them). Do not promise them.
+Notification e-mails for new messages, muting a room, group 1:1 (more than two), emoji
+reactions, likes on comments, pre-moderation, video files, and follow / message / reply /
+picture buttons in the site's `<spideriq-community>` element are not built (the routes are; a
+phone app or a React block calls them). A website reaches the reply, file and typing routes
+only once the site relay carries them. Do not promise them.

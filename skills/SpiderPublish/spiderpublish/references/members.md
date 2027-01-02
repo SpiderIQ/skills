@@ -53,10 +53,19 @@ refresh (15 minutes at most) and the person's login on other sites is untouched.
 `--until` — do not invent one by scheduling an unban unless the brand asks for exactly that.
 
 **Delete login vs erase.** Delete login removes their sign-in on that site; the CRM Person and
-the member row's history stay, and they may sign up again. Erase removes the login, the member
-row and the values of this site's profile fields together (the CRM Person itself stays); the
-preview lists the fields it will clear, and which comments and chat messages go or stay under
-"Deleted account" (`community.md` § Erase). Neither can be undone.
+the member row's history stay, and they may sign up again. Erase (the member's own "delete my
+account" is the same erase) does three things, and cannot be undone:
+
+- **Removes** the login (when no other site holds it), the member row, this site's profile
+  values, galleries, records, phones, business ownerships, and comments and chat (they stay under
+  "Deleted account", words removed: `community.md` § Erase).
+- **Anonymises** the CRM Person when no other site of the workspace holds them
+  (`anonymises_person: true`): name, email, phone and every other CRM field cleared, their list
+  memberships, history values and invitations gone. Their bookings keep the time, service and
+  status but lose the answers and notes. A Person another site still holds is kept
+  (`anonymises_person: false`, `anonymises_person_why` says which).
+- **Keeps** only what the law keeps: an order's tax record (`commerce_orders`: buyer email,
+  amount, currency, lines, payment id, status, date), and every other site's membership.
 
 ---
 
@@ -173,6 +182,58 @@ What a sign-up form sees (the `<spideriq-auth>` brick v0.8.0 does all of this):
 
 A wrong password stays the usual 401, and "send a new code" answers the same for any
 address, so neither says whether an account exists. Off = sign-up signs in at once, as before.
+
+## The terms a new member agreed to
+
+Set the site's **terms version**: the "Last updated" date (or any short label) of the site's own
+Terms page. Each new member keeps the value of the moment they join, with the time
+(`terms_version`, `terms_accepted_at`). It is kept on every way in: email sign-up, an accepted
+invite, a phone app's sign-up, and the first Google, SSO or Apple sign-in.
+
+```
+# HTTP: GET /api/v1/dashboard/members/terms-version                      -> {terms_version}
+# HTTP: PUT /api/v1/dashboard/members/terms-version {terms_version}      -> {terms_version, was}
+#   at most 64 characters, one line; null or "" = none. members:write + a brand admin; audited.
+```
+
+- **Members who joined before** have `null`: they are never given a date they did not see.
+- **A change** applies to members who join after it. Nobody is asked again.
+- **No version set** = nothing is kept for new members (both `null`).
+- **Not kept** for members the server makes without a sign-up form: a dashboard invite that is not
+  taken up, a directory listing claim, a booking that makes the booker a member.
+- **Where you read it:** each row of `GET /api/v1/dashboard/members`, the `terms_version` and
+  `terms_accepted` columns of the `members/members` lens (read only), the member's own
+  `GET /content/members/profile` (My account) and the staff read
+  `GET /api/v1/crm/site-users/users/{link_id}/profile` (`members_profile_get`).
+- The wording on the sign-up form ("By creating an account you agree to …") is the site's own
+  page: write it there, or in the sign-up brick's `signup-terms` line (next section). An erase
+  removes the record with the member.
+
+## The site's terms line on sign-up
+
+The `<spideriq-auth mode="signup">` brick (from the release after v0.8.2) can show one line
+between "Confirm password" and "Create account", with links to the site's terms and privacy
+pages. The site sets it on the element; nothing is stored and sign-up is never blocked (no
+checkbox). The terms version a member agreed to is kept by the server, not by this line.
+
+| Attribute | Value |
+|---|---|
+| `signup-terms` | the sentence, plain text, at most 300 characters (longer = not shown). `{terms}` and `{privacy}` mark where the links go |
+| `terms-href` · `privacy-href` | `https://…` or a path on the site (`/terms`). Any other address (`javascript:`, `data:`, `http:`, `//host`) shows the words without a link |
+| `terms-label` · `privacy-label` | the link words; default `Terms of Use` and `Privacy Policy` |
+
+```html
+<spideriq-auth mode="signup" auth-target="site_members"
+  signup-terms="By creating an account you agree to the {terms} and have read the {privacy}. You must be 18 or older."
+  terms-href="/terms" privacy-href="/privacy"></spideriq-auth>
+```
+
+The sentence is drawn as text, never HTML, in the brick's muted text colour (`theme.muted`; links
+in `theme.primary_color`). Links open in a new tab. No `signup-terms` = the form looks as before.
+A page with no password form shows the line above the social buttons. The log-in form never shows
+it. Two wrappers do not pass these attributes on yet, so only a page that writes the element
+itself can set them: the publish-sdk `SpiderSignIn` block (a fixed attribute list in
+`booking/widgets.tsx`) and the marketplace `spideriq/auth-login` block (a fixed list in its template).
 
 ## Phone app sign-in
 
@@ -377,7 +438,9 @@ The token is valid **15 minutes, once**, for this member only. `preview` lists w
 login itself (`deletes_login`: false when another site still holds it, null when that could not be
 checked), this site's profile values, the picture (`removes_picture`), the @handle
 (`removes_handle`), phones, and comments/chat under "Deleted account" — the same erase
-the brand runs. Other sites keep the member; `user_deleted` is true only when no site holds the
+the brand runs. `anonymises_person` says whether my name, email and phone leave the CRM too
+(false only while another site of the brand holds me), `removes_booking_answers` how many
+bookings lose what I wrote, and `keeps` what the law keeps (orders). Other sites keep the member; `user_deleted` is true only when no site holds the
 login any more. Refusals: 410 token expired · 409 already used or the account changed · 403 a
 token not this member's · 422 an unknown body field · **503 the members service could not delete
 the login — nothing was removed**, try again.
@@ -393,6 +456,8 @@ the `public` and `members` profile fields — **never** a `staff` field. `next_c
 null; a bad cursor is 422 `INVALID_CURSOR`. One member's page: `GET /people/{id}`.
 A member and someone they blocked, or who blocked them (community block), are left out of each
 other's list, and `GET /people/{id}` answers the signed-in viewer 404 `PROFILE_NOT_FOUND` for that pair.
+An item's `id` is what a chat message names in `mentions` (`community.md` § Replies, links, …):
+mentions need this same switch ON.
 
 ### Another member's records — `GET /people/{id}/records?collection=&cursor=&limit=`
 

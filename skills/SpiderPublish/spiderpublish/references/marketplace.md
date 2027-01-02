@@ -1117,3 +1117,78 @@ is never shown.
 Installing a kit into a client's project, updating an installed kit, and showing a kit on a
 website (`fill="collection:…"`) are not available yet. Do not copy a kit's fields into a
 collection by hand to stand in for an install.
+
+---
+
+## Hand In A Component
+
+A designer (or a coding agent) builds one finished section or component in a dev folder and
+**hands it in**. A SpiderIQ super admin approves it, and only then is it on the shelf for every
+client. Until the approve, no client can see or use it.
+
+**Kitchen-sink only.** The four `component_submission_*` tools are in `@spideriq/mcp`, not in
+`@spideriq/mcp-publish`. CLI: `spideriq dev submit-component`, `spideriq dev submissions`;
+super admins `spideriq marketplace submissions list|show|approve|reject`.
+
+### The folder
+
+```
+<site folder>/components/<slug>/          # pulled with `spideriq dev --site <test site>`
+  component.json  template.liquid  style.css  script.js  props.schema.json  props.json
+  notes.json      { "use_when": "...", "avoid_when": "...", "example": {...props of one real use},
+                    "fields": {"<field>": "what it is"}, "tags": ["..."], "marketplace_category": "social-proof" }
+  pictures/light.png  pictures/dark.png  pictures/phone.png      # png, jpg or webp, 1.5 MB each at most
+```
+
+### The shelf's checks (run at hand-in; any failure stores NOTHING)
+
+| Check | Refused when | Fix |
+|---|---|---|
+| `css_bare_colour` | a fixed colour (`#c00`, `rgb(…)`, `red`) outside `var()` | `var(--<token>, <the colour you had>)` |
+| `css_phantom_token` | a `var(--accent)` no theme sets | a token from `/api/v1/content/help#component_token_contract` |
+| `script_root` | `document.getElementById`, `document.querySelector('…')` | `root.querySelector(…)`: `root` is the shadow root |
+| `field_default` / `field_note` | a field with no default, or no description | `props.json`, or `"description"` / `notes.fields` |
+| `props_schema` | not valid JSON Schema | fix `props.schema.json` |
+| `notes` / `picture` | an empty note; a missing light, dark or phone picture | fill `notes.json`; add the picture |
+| `component`, `template`, `dependency`, `slug` | the rules every component write has; a `sys-` slug | as the finding says |
+
+The answer is **422 `component_submission.checks_failed`** with `findings: [{check, where, found, fix}]`,
+every finding at once.
+
+### Hand it in
+
+```bash
+spideriq dev submit-component quote-card --site test.example.com --dry-run   # the checks; nothing stored
+spideriq dev submit-component quote-card --site test.example.com             # stored: waits for a super admin
+spideriq dev submissions                                                       # status, and a rejection's reason
+# MCP: component_submission_submit {folder: "/abs/path/components/quote-card", dry_run: true}
+```
+
+| Answer | Means |
+|---|---|
+| 201 `status: submitted` | waiting for a super admin |
+| 409 `component_submission.pending` | one of this slug is still waiting; nothing stored |
+| 409 `component_submission.unchanged` | the approved version has these same files and notes |
+| 422 `component_submission.checks_failed` | fix every finding, hand it in again |
+
+### Approve or reject (super admin)
+
+```bash
+spideriq marketplace submissions list --status submitted
+spideriq marketplace submissions show <id>                 # files, notes, pictures
+spideriq marketplace submissions approve <id> --dry-run    # what changes + a confirm token
+spideriq marketplace submissions approve <id> --yes        # dry run, then the token
+spideriq marketplace submissions reject <id> --reason "…"  # kept, with the reason
+# MCP: component_submission_decide {id, decision: "approve", dry_run: true} → {…, confirm_token}
+```
+
+Approve copies it as a **global row under `cli_spideriq_templates`** (never brand 10), the next
+version (`1.0.0`, then `1.1.0` …), **published**: a new version is what every page that uses the
+slug renders (a brand-new slug may render "not found" on a site until its next redeploy:
+`docs/services/catalog/LEARNINGS.md` § Rule 116). The slug's older published version is **archived, never deleted**: roll back by archiving
+the new one. A slug the shelf already has from SpiderIQ or from another workspace is refused
+(`component_submission.slug_taken`). After the approve, `marketplace search <its words>` finds it.
+
+### Not yet
+
+A dashboard screen for hand-ins. Until then a super admin reviews with `submissions show`.

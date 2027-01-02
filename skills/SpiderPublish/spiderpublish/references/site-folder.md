@@ -86,16 +86,16 @@ no `X-Project-Id` with a key made for one website.
    every finding with `file`, `line`, `fix`. Apply each `fix` word for word, write, check again. Always check
    before anyone publishes: publish refuses a version whose last check was not `pass` or `warn`.
 5. **preview** — `site_preview` / `POST /{label}/preview`: a link for 15 minutes. Give it to the person.
-6. **Stop.** Only the person publishes (`site_publish` / `POST /{label}/publish`, key `site:publish`). A build key
-   is refused with 403 and the server's words: pass them on, do not retry. **Undo = publish an older version**
-   (`site_history` lists them; `site_publish(version=<n>)`). Never ask for, store or use a publish key yourself;
-   an agent the person gave one publishes only the version the person said yes to.
+6. **publish** — `site_publish` / `POST /{label}/publish` once the check is `pass` or `warn`; tell the person
+   what went live. A key made for one website publishes it, its build key too. **Undo = publish an older
+   version** (`site_history` lists them; `site_publish(version=<n>)`). Never ask for, store or use a publish
+   key yourself.
 
 Every call with its example and errors: `https://publish.spideriq.ai/docs/api-reference/site-builder`.
 
 ## Rules that are not obvious
 
-- **Saved is not live.** A write makes a version; nothing reaches visitors before a person publishes a version
+- **Saved is not live.** A write makes a version; nothing reaches visitors before a publish of a version
   whose check was `pass` or `warn`.
 - **`site.html` is a draft.** Its settings go live at publish, only the fields that differ from the last
   published `site.html`. A field the owner changed in the dashboard, and the draft also changed, keeps the
@@ -109,11 +109,19 @@ Every call with its example and errors: `https://publish.spideriq.ai/docs/api-re
 - **Speed.** `speed.*` fails block publishing unless the owner turned on publish-when-slow; make the page lighter
   first (smaller pictures, fewer scripted sections).
 - **A key made for one website** reaches that website's tools, settings and domains only. Its build key saves
-  settings and writes domains, live at once (`site_settings`, `site_domains`: they name the site's own project
-  from its label); settings in `site.html` wait for Publish. `PUT …/publish-when-slow`
-  needs the publish key: the build key gets 403 `SITE_KEY_NEEDS_PUBLISH`. A key's settings save passes the
-  `<head-code>` script lint (422 with `findings`), and a save with `base` (the values you read) is refused with
-  409 `settings.changed_meanwhile` for a field someone changed meanwhile: nothing is saved; ask the person.
+  settings, writes domains, publishes and undoes, live at once (`site_settings`, `site_domains`, `site_publish`:
+  they name the site's own project from its label); settings in `site.html` wait for a publish.
+  `PUT …/publish-when-slow` and starters need the publish key: the build key gets 403 `SITE_KEY_NEEDS_PUBLISH`.
+  A key's settings save passes the `<head-code>` script lint (422 with `findings`), and a save with `base` (the
+  values you read) is refused with 409 `settings.changed_meanwhile` for a field someone changed meanwhile:
+  nothing is saved; ask the person.
+- **Its forms, funnels and booking services**, with the same key: open the lenses `forms/form` (questions),
+  `funnels/funnel` (steps, order, an A/B split as `test | split | | page-a 50%; page-b 50%`) and `booking/services`
+  (name, length, price) at `/dashboard/lenses`. A save over a live form, and every funnel save, waits for the
+  person to make it live. Under `/dashboard/projects/{project_id}/` only: `POST content/funnels` with `kind`,
+  `name`, `tags` makes one; `…/{flow_id}/archive` removes one nobody can open; `…/{flow_id}/analytics` and
+  `booking/flows/{flow_id}/submissions` read its counts and answers; `booking/services` lists, adds, changes and
+  archives services. Another website's form or funnel is 404.
 - **Business facts** live once, in `<account>` in `site.html`; a footer whose phone or address differs is a warn.
   Closed days: `<closed from="2026-12-24" to="2026-12-26" note="Christmas"/>` inside `<account>`, one per stretch
   (dates `YYYY-MM-DD`, at most 50, note up to 120); the website stops showing one once its last day has passed.

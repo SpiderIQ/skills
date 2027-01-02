@@ -867,6 +867,13 @@ GET   /content/directory/listings/by-id/{public_id}/members → {members, yours}
 - **A startup's Next.js app:** `ownerHandler` + `ListingOwnerEdit` + `ListingMembersPart` from
   `@spideriq/publish-sdk` 0.15.0 (README § *An owner edits their listing*).
 
+## Top-10 lists — "the best breakfast in Chicago"
+
+A directory can carry ranked lists of ten of its own listings, each with a reason per place and a score
+computed from Google data. The page lives at `/<directory_base>/lists/<slug>`, and each listing's page
+links the lists it is in. An agent drafts, a person publishes. How to choose a topic, the rule, the
+texts and when to refuse a thin list: `references/top10-lists.md`.
+
 ## Verify
 
 ```

@@ -18,7 +18,26 @@
 Base: `https://spideriq.ai/api/v1/dashboard/lenses` (or `/api/v1/dashboard/projects/{project_id}/lenses`).
 A name may hold a slash: `booking/services` is one lens. Site members: `members/*` (`members.md`).
 Directory listings and categories: `directory/listings`, `directory/categories` (`directory-pages.md` § The directory lens).
+Directory settings: `directory/settings`, one line `site`: `directory_base` (the address prefix) and
+`listing_address`, `category_address`, `state_address`, `city_address` (address patterns). Each change WAITS for
+the person (202 + pending id): old links stop answering. Read only beside them: `serving_now` (a new prefix serves
+after a deploy), `key_required`, `keyless_calls_7d`, city merges, removed listings, import runs.
+Collections: `collections/schema` (keys `menu` a collection, `menu.price` a field, `_site` the members review
+switch) and `collections/records` (one instance per collection: `instance: menu`; key = the record's slug, `new` /
+`new-<word>` for a new one; params `status`, `search`, `waiting`). A line left out is kept; one save is all or
+nothing. These WAIT for the person: route_base, is_public, members_may_create on, members_review off, a field's
+type, required on where records exist, a removed choice, a changed link, a removed field (its values leave every
+record; undo brings both back), a record's slug, any delete by an agent. A collection is never deleted here, and a
+member's record waiting for review is approved or refused with `collection_record_review`, not the lens.
 Courses: `course/outline`, `course/learners`, `course/emails` (`courses.md` § In chat).
+Shop (a website's shop; scopes `shop:read` / `shop:write`, one instance per website): `shop/products` (the
+catalog, key = slug), `shop/product` (open with `--param product=<slug>`: the product row `<slug>` and one row
+per size `<slug>/<size>` with `price` in cents; a new slug plus a size row adds a draft), `shop/orders`
+(`--param day=2026-12-29`, key `CL-1042`, `notes` hold the lines), `shop/discounts` (key = the code in
+capitals), `shop/menu` (key = category slug, its products in `notes`), `shop/media` (`--param
+owner=product:<slug>`; a new row is a YouTube or Vimeo `link`, an https picture, or `video_id` + `video_uuid`).
+Publishing, a price change of a published product, an order's step and every delete WAIT for the person
+(202 `pending`): the agent never accepts an order or publishes a product itself. Cancel and refund: dashboard.
 Forms: `forms/form`, one instance per form (its `flow_id`; `instance_names` gives the names). Open answers
 `form.txt` (one line per question: `key | type | label | required | help | options`) and `form.json` (read only).
 A line left out keeps its question; `delete <key>` removes one. A draft or paused form takes the save at once;
@@ -55,6 +74,19 @@ The `lens_*` tools are in `@spideriq/mcp` only. `@spideriq/mcp-publish` answers 
    `ask_first`; or, on a lens that keeps them, answered **202 with `pending`** (`lens pending <name>` lists it).
    Only the person confirms or drops it (`POST …/pending {id, confirm}` from their own login; an agent key
    403 `lens.person_confirms`). Tell them what waits and why.
+
+## The website's shelf (lens `site`)
+
+The website's generated files are read-only and made from the live shelf on every read:
+
+| File | Holds |
+|---|---|
+| `PARTS.md` | every part you may place, by group, plus: conversion tools (with `sits:`, where each shows), chat agents (one part per skin, your own skins, your agents' `flow-id`), booking parts and your bookings, background clips, your lists, your galleries (`gallery=`), the five colour palettes as `<site>` attributes |
+| `parts/<slug>.md` | one part's settings and an example tag |
+| `search/<words>.md` | the shelf ranked by your words, joined by `-` (`search/pricing-table.md`), in PARTS.md's lines |
+
+Open one with `lens open site --path search/pricing-table.md`. A write to any of them is 409 `folder.read_only`.
+To narrow by where a part shows, the marketplace search takes `agent_meta.placement=toast` (`marketplace.md`).
 
 ## Draft and direct
 
